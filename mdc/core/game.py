@@ -10,8 +10,9 @@ This is the "engine" that drives everything else.
 
 import pygame
 
-from mdc.config import COLORS, DEBUG, DISPLAY
+from mdc.config import ASSETS_DIR, COLORS, DEBUG, DISPLAY
 from mdc.core.camera import Camera
+from mdc.dungeon.tilemap import TileMap
 from mdc.entities.player import Player
 
 
@@ -58,14 +59,42 @@ class Game:
 
         Separated from __init__ for clarity and potential reset functionality.
         """
-        # Player starts in the center of the screen (will change with tilemaps)
-        self.player = Player(
-            x=DISPLAY.WIDTH // 2,
-            y=DISPLAY.HEIGHT // 2,
-        )
+        # Load the tilemap
+        map_path = ASSETS_DIR / "maps" / "test-room.tmx"
+        self.tilemap = TileMap(map_path)
 
-        # Camera follows the player
+        # Get player spawn point from map, or default to center
+        spawn = self.tilemap.get_spawn_point("player_spawn")
+        if spawn:
+            player_x, player_y = spawn
+        else:
+            player_x = DISPLAY.WIDTH // 2
+            player_y = DISPLAY.HEIGHT // 2
+
+        # Create player at spawn point
+        self.player = Player(x=player_x, y=player_y)
+
+        # Set up camera - for small maps, center the map on screen
         self.camera = Camera(DISPLAY.WIDTH, DISPLAY.HEIGHT)
+        self._center_camera_on_map()
+
+    def _center_camera_on_map(self) -> None:
+        """Position camera to center the map on screen.
+
+        For maps smaller than the screen, this centers them.
+        For maps larger than the screen, this shows the top-left portion.
+
+        The camera offset uses negative values to shift the map right/down.
+        """
+        # Calculate how much to offset to center the map
+        # If map is smaller than screen, offset is negative (shift map right/down)
+        # If map is larger than screen, offset is 0 (show top-left)
+        offset_x = min(0, (self.tilemap.pixel_width - DISPLAY.WIDTH) // 2)
+        offset_y = min(0, (self.tilemap.pixel_height - DISPLAY.HEIGHT) // 2)
+
+        # Set camera position (negative offset centers small maps)
+        self.camera.x = offset_x
+        self.camera.y = offset_y
 
     def run(self) -> None:
         """Run the main game loop.
@@ -135,11 +164,10 @@ class Game:
         # Get currently held keys for smooth movement
         keys = pygame.key.get_pressed()
 
-        # Update player (handles its own movement)
-        self.player.update(dt, keys)
+        # Update player (handles its own movement and collision)
+        self.player.update(dt, keys, self.tilemap)
 
-        # Update camera to follow player
-        self.camera.follow(self.player)
+        # Camera stays fixed on the map (doesn't follow player)
 
     def render(self) -> None:
         """Render all game objects to the screen.
@@ -173,14 +201,22 @@ class Game:
 
         Everything in the game world is drawn relative to the camera.
         This creates the effect of the camera "following" the player.
+
+        Render order (back to front):
+        1. Tilemap layers (ground, decorations)
+        2. Player
+        3. Debug overlays (grid)
         """
         # Get camera offset
         offset = self.camera.get_offset()
 
-        # Draw player (position adjusted by camera offset)
+        # Draw tilemap (background)
+        self.tilemap.render(self.screen, offset)
+
+        # Draw player (on top of tilemap)
         self.player.render(self.screen, offset)
 
-        # Draw debug grid if enabled
+        # Draw debug grid if enabled (on top of everything)
         if DEBUG.SHOW_GRID:
             self._render_grid(offset)
 

@@ -5,17 +5,22 @@ It handles:
 - Position and movement
 - Rendering (currently a placeholder rectangle)
 - Input processing for movement
+- Collision detection with tiles
 
 In later phases, this will expand to include:
 - Stats (HP, ATK, DEF, SPD)
 - Inventory
 - Monster party
-- Collision detection
 """
+
+from typing import TYPE_CHECKING, Optional
 
 import pygame
 
 from mdc.config import COLORS, DISPLAY, PLAYER, TILE
+
+if TYPE_CHECKING:
+    from mdc.dungeon.tilemap import TileMap
 
 
 class Player:
@@ -82,12 +87,18 @@ class Player:
         """
         return (self.x + self.width / 2, self.y + self.height / 2)
 
-    def update(self, dt: float, keys: pygame.key.ScancodeWrapper) -> None:
+    def update(
+        self,
+        dt: float,
+        keys: pygame.key.ScancodeWrapper,
+        tilemap: Optional["TileMap"] = None,
+    ) -> None:
         """Update player state based on input and time.
 
         Args:
             dt: Delta time in seconds since last frame
             keys: Current keyboard state from pygame.key.get_pressed()
+            tilemap: Optional tilemap for collision detection
 
         Movement is 4-directional only (no diagonals) to match
         the retro game feel. If multiple directions are pressed,
@@ -111,10 +122,54 @@ class Player:
             dx = 1
             self.facing = "right"
 
-        # Apply movement with delta time
-        # This ensures consistent speed regardless of frame rate
-        self.x += dx * self.speed * dt
-        self.y += dy * self.speed * dt
+        # Calculate new position
+        new_x = self.x + dx * self.speed * dt
+        new_y = self.y + dy * self.speed * dt
+
+        # Check collision with tilemap if provided
+        if tilemap:
+            # Check if new position would collide with walls
+            if not self._would_collide(new_x, new_y, tilemap):
+                # No collision, apply movement
+                self.x = new_x
+                self.y = new_y
+        else:
+            # No tilemap, just apply movement (for testing)
+            self.x = new_x
+            self.y = new_y
+
+    def _would_collide(self, x: float, y: float, tilemap: "TileMap") -> bool:
+        """Check if player would collide with walls at given position.
+
+        Checks the four corners of the player's bounding box to see
+        if any would be inside a wall tile.
+
+        Args:
+            x: Potential X position
+            y: Potential Y position
+            tilemap: The tilemap to check against
+
+        Returns:
+            True if position would cause collision, False if safe.
+        """
+        # Check all four corners of the player's rectangle
+        # This prevents clipping into walls
+        corners = [
+            (x, y),  # Top-left
+            (x + self.width - 1, y),  # Top-right
+            (x, y + self.height - 1),  # Bottom-left
+            (x + self.width - 1, y + self.height - 1),  # Bottom-right
+        ]
+
+        for corner_x, corner_y in corners:
+            # Convert pixel position to tile coordinates
+            tile_x, tile_y = tilemap.pixel_to_tile(corner_x, corner_y)
+
+            # Check if this tile is blocked
+            if tilemap.is_blocked(tile_x, tile_y):
+                return True  # Collision detected
+
+        return False  # No collision
 
     def render(self, screen: pygame.Surface, offset: tuple[int, int] = (0, 0)) -> None:
         """Render the player to the screen.
