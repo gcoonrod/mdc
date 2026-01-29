@@ -26,6 +26,7 @@ class ActionType(Enum):
     DEFEND = auto()
     ITEM = auto()
     FLEE = auto()
+    CAPTURE = auto()
 
 
 @dataclass
