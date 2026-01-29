@@ -81,8 +81,10 @@ class ProceduralDungeon:
         seed: Random seed used for generation
         width: Dungeon width in tiles
         height: Dungeon height in tiles
+        floor_num: Current floor number
         spawn_points: Dict of named spawn points (in pixels)
         monsters: List of monster spawn data
+        loot: List of loot spawn data (for future item system)
     """
 
     def __init__(
@@ -147,13 +149,14 @@ class ProceduralDungeon:
         logger.info(f"Dungeon generated successfully with {len(self.rooms)} rooms")
 
     def _place_content(self, monster_db) -> None:
-        """Place spawn points and monsters in the dungeon.
+        """Place spawn points, monsters, and loot in the dungeon.
 
         Args:
             monster_db: MonsterDatabase for monster selection
         """
         self.spawn_points = {}
         self.monsters = []
+        self.loot = []  # Loot spawn points (for future item system)
 
         if not self.rooms:
             logger.error("No rooms to place content in!")
@@ -168,6 +171,9 @@ class ProceduralDungeon:
         sx, sy = self.rooms[-1].center()
         self.spawn_points["stairs"] = (sx * TILE.SCALED_SIZE, sy * TILE.SCALED_SIZE)
         logger.debug(f"Stairs: tile ({sx}, {sy}), pixel {self.spawn_points['stairs']}")
+
+        # Place loot in some middle rooms
+        self._place_loot()
 
         # Place monsters in middle rooms
         if monster_db:
@@ -213,6 +219,40 @@ class ProceduralDungeon:
                 })
 
         logger.info(f"Placed {len(self.monsters)} monsters across {len(self.rooms) - 2} rooms")
+
+    def _place_loot(self) -> None:
+        """Place loot spawns in dungeon rooms.
+
+        Loot placement uses floor-based probability:
+        - Early floors: ~30% chance per room
+        - Deep floors: ~60% chance per room
+
+        Loot positions are stored as pixel coordinates for future item system.
+        """
+        random.seed(self.seed + 2000)  # Different seed for loot placement
+
+        # Calculate loot chance based on floor
+        base_chance = 0.3 + (self.floor_num * 0.03)  # 30% + 3% per floor
+        loot_chance = min(0.6, base_chance)  # Cap at 60%
+
+        # Place loot in middle rooms (skip first and last)
+        for room in self.rooms[1:-1]:
+            if random.random() < loot_chance:
+                # Random position within room (not on walls)
+                tx = random.randint(room.x + 1, room.x + room.width - 2)
+                ty = random.randint(room.y + 1, room.y + room.height - 2)
+
+                # Convert to pixels
+                px = tx * TILE.SCALED_SIZE
+                py = ty * TILE.SCALED_SIZE
+
+                # Placeholder loot data (will be expanded when item system exists)
+                self.loot.append({
+                    'position': (px, py),
+                    'floor_level': self.floor_num,  # For loot table lookup later
+                })
+
+        logger.info(f"Placed {len(self.loot)} loot spawns (chance: {loot_chance:.1%})")
 
     def _select_monster_by_rarity(self, monster_db, floor_num: int) -> str:
         """Select monster species with rarity weighting.
@@ -269,6 +309,16 @@ class ProceduralDungeon:
     def get_spawn_point(self, name: str) -> Optional[tuple[int, int]]:
         """Get named spawn point in pixels."""
         return self.spawn_points.get(name)
+
+    @property
+    def pixel_width(self) -> int:
+        """Get dungeon width in pixels."""
+        return self.width * TILE.SCALED_SIZE
+
+    @property
+    def pixel_height(self) -> int:
+        """Get dungeon height in pixels."""
+        return self.height * TILE.SCALED_SIZE
 
     def render(self, screen: pygame.Surface, camera_offset: tuple[int, int]) -> None:
         """Render dungeon tiles to screen.

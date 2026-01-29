@@ -10,11 +10,13 @@ In later phases, this will also trigger transitions to:
 """
 
 import logging
+import random
 
 import pygame
 
-from mdc.config import ASSETS_DIR, COLORS, DEBUG, DISPLAY
+from mdc.config import ASSETS_DIR, COLORS, DEBUG, DISPLAY, DUNGEON, TILE
 from mdc.core.camera import Camera
+from mdc.dungeon.dungeon import ProceduralDungeon
 from mdc.dungeon.tilemap import TileMap
 from mdc.entities.player import Player
 from mdc.scenes.base import Scene
@@ -27,23 +29,26 @@ class GameScene(Scene):
 
     Handles:
     - Player movement and collision
-    - Tilemap rendering
+    - Dungeon rendering (static or procedural)
     - Camera positioning
     - Transitioning to other scenes (combat, pause, etc.)
 
     Attributes:
-        tilemap: The current dungeon map
+        dungeon: The current dungeon (TileMap or ProceduralDungeon)
         player: The player entity
         camera: The camera system
+        party: The player's monster party
+        current_floor: Current dungeon floor number (for procedural generation)
         debug_font: Font for debug display
     """
 
-    def __init__(self, manager, screen: pygame.Surface) -> None:
+    def __init__(self, manager, screen: pygame.Surface, floor: int = 1) -> None:
         """Initialize the game scene.
 
         Args:
             manager: The SceneManager
             screen: The pygame display surface
+            floor: Starting floor number (default: 1)
         """
         super().__init__(manager, screen)
 
@@ -51,19 +56,51 @@ class GameScene(Scene):
         self.debug_font = pygame.font.Font(None, 36)
 
         # Game objects (will be initialized in on_enter)
-        self.tilemap = None
+        self.dungeon = None  # Renamed from tilemap for clarity
         self.player = None
         self.camera = None
         self.party = None  # Player's monster party
+        self.current_floor = floor  # Track current floor for procedural generation
 
     def on_enter(self) -> None:
         """Initialize game objects when entering the scene."""
-        # Load the tilemap
-        map_path = ASSETS_DIR / "maps" / "test-room.tmx"
-        self.tilemap = TileMap(map_path)
+        # Load monster database (needed for procedural dungeons)
+        from mdc.utils.monster_loader import MonsterDatabase
+        monster_db = MonsterDatabase()
 
-        # Get player spawn point from map
-        spawn = self.tilemap.get_spawn_point("player_spawn")
+        # Choose dungeon type based on config
+        if DUNGEON.USE_PROCEDURAL:
+            # Generate procedural dungeon
+            logger.info(f"Generating procedural dungeon for floor {self.current_floor}")
+
+            # Randomize dungeon dimensions
+            width = random.randint(DUNGEON.MIN_FLOOR_WIDTH, DUNGEON.MAX_FLOOR_WIDTH)
+            height = random.randint(DUNGEON.MIN_FLOOR_HEIGHT, DUNGEON.MAX_FLOOR_HEIGHT)
+            num_rooms = random.randint(DUNGEON.MIN_ROOMS, DUNGEON.MAX_ROOMS)
+
+            # Use floor number as base for seed (add time for variety between runs)
+            import time
+            seed = int(time.time()) + self.current_floor
+
+            self.dungeon = ProceduralDungeon(
+                width=width,
+                height=height,
+                num_rooms=num_rooms,
+                min_room_size=DUNGEON.MIN_ROOM_SIZE,
+                max_room_size=DUNGEON.MAX_ROOM_SIZE,
+                floor_num=self.current_floor,
+                seed=seed,
+                monster_db=monster_db
+            )
+            logger.info(f"Generated dungeon: {width}x{height}, {len(self.dungeon.rooms)} rooms, seed={seed}")
+        else:
+            # Load static tilemap
+            map_path = ASSETS_DIR / "maps" / "test-room.tmx"
+            self.dungeon = TileMap(map_path)
+            logger.info(f"Loaded static tilemap: {map_path}")
+
+        # Get player spawn point from dungeon
+        spawn = self.dungeon.get_spawn_point("player_spawn")
         if spawn:
             player_x, player_y = spawn
         else:
@@ -114,8 +151,8 @@ class GameScene(Scene):
     def _center_camera_on_map(self) -> None:
         """Position camera to center the map on screen."""
         # Calculate offset to center the map
-        offset_x = min(0, (self.tilemap.pixel_width - DISPLAY.WIDTH) // 2)
-        offset_y = min(0, (self.tilemap.pixel_height - DISPLAY.HEIGHT) // 2)
+        offset_x = min(0, (self.dungeon.pixel_width - DISPLAY.WIDTH) // 2)
+        offset_y = min(0, (self.dungeon.pixel_height - DISPLAY.HEIGHT) // 2)
 
         # Set camera position
         self.camera.x = offset_x
@@ -166,7 +203,7 @@ class GameScene(Scene):
         keys = pygame.key.get_pressed()
 
         # Update player (handles movement and collision)
-        self.player.update(dt, keys, self.tilemap)
+        self.player.update(dt, keys, self.dungeon)
 
         # Camera stays fixed on the map
 
@@ -195,7 +232,7 @@ class GameScene(Scene):
             offset: Camera offset (x, y)
         """
         # Draw tilemap (background)
-        self.tilemap.render(self.screen, offset)
+        self.dungeon.render(self.screen, offset)
 
         # Draw player (on top of tilemap)
         self.player.render(self.screen, offset)

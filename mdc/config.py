@@ -155,6 +155,9 @@ COMBAT = CombatConfig()
 class DungeonConfig:
     """Dungeon generation configuration."""
 
+    # Dungeon type selection
+    USE_PROCEDURAL: bool = get_env_bool("USE_PROCEDURAL_DUNGEONS", True)
+
     # Floor dimensions (in tiles)
     MIN_FLOOR_WIDTH: int = 40
     MAX_FLOOR_WIDTH: int = 60
