@@ -181,6 +181,7 @@ class Colors:
     FLOOR: tuple[int, int, int] = (50, 50, 60)  # Darker gray-blue
     UI_BG: tuple[int, int, int] = (30, 30, 40)  # Very dark blue-gray
     UI_TEXT: tuple[int, int, int] = (220, 220, 220)  # Off-white
+    UI_ACCENT: tuple[int, int, int] = (70, 130, 180)  # Steel blue
 
 
 COLORS = Colors()
