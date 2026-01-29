@@ -4,12 +4,25 @@ This module initializes pygame, creates the SceneManager, and runs
 the main game loop with scene-based state management.
 """
 
+import logging
 import sys
 
 import pygame
 
 from mdc.config import DISPLAY
 from mdc.scenes import MenuScene, SceneManager
+
+# Configure logging
+logging.basicConfig(
+    level=logging.DEBUG,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.FileHandler('mdc_debug.log'),
+        logging.StreamHandler()
+    ]
+)
+
+logger = logging.getLogger(__name__)
 
 
 def main() -> None:

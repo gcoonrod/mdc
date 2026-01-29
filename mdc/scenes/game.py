@@ -9,6 +9,8 @@ In later phases, this will also trigger transitions to:
 - MapScene when viewing the map
 """
 
+import logging
+
 import pygame
 
 from mdc.config import ASSETS_DIR, COLORS, DEBUG, DISPLAY
@@ -16,6 +18,8 @@ from mdc.core.camera import Camera
 from mdc.dungeon.tilemap import TileMap
 from mdc.entities.player import Player
 from mdc.scenes.base import Scene
+
+logger = logging.getLogger(__name__)
 
 
 class GameScene(Scene):
@@ -50,6 +54,7 @@ class GameScene(Scene):
         self.tilemap = None
         self.player = None
         self.camera = None
+        self.party = None  # Player's monster party
 
     def on_enter(self) -> None:
         """Initialize game objects when entering the scene."""
@@ -67,6 +72,18 @@ class GameScene(Scene):
 
         # Create player at spawn point
         self.player = Player(x=player_x, y=player_y)
+
+        # Initialize player's monster party with a starter
+        from mdc.systems.party import Party
+        from mdc.utils.monster_loader import MonsterDatabase
+
+        self.party = Party(max_size=4)
+        db = MonsterDatabase()
+
+        # Give player a starter goblin at level 5
+        starter = db.create_monster("goblin", level=5, nickname="Starter")
+        if starter:
+            self.party.add(starter)
 
         # Set up camera - center the map on screen
         self.camera = Camera(DISPLAY.WIDTH, DISPLAY.HEIGHT)
@@ -99,6 +116,13 @@ class GameScene(Scene):
                     from mdc.scenes.pause import PauseScene
 
                     self.manager.push(PauseScene(self.manager, self.screen))
+
+                # P opens party menu
+                if event.key == pygame.K_p:
+                    # Import here to avoid circular imports
+                    from mdc.scenes.party import PartyScene
+
+                    self.manager.push(PartyScene(self.manager, self.screen, self))
 
                 # Test combat trigger (Phase 4 testing)
                 if event.key == pygame.K_c:
@@ -220,29 +244,57 @@ class GameScene(Scene):
         pass
 
     def _trigger_test_combat(self) -> None:
-        """Trigger a test combat encounter (Phase 4 testing).
+        """Trigger a test combat encounter (Phase 5 monster battles).
 
-        Creates a simple test battle with one player and one enemy.
+        Creates a battle with player + monsters vs wild enemies.
         Press 'C' during gameplay to trigger.
         """
         # Import here to avoid circular imports
         from mdc.scenes.combat import CombatScene
         from mdc.systems.combat import Combatant, Stats
+        from mdc.utils.monster_loader import MonsterDatabase
 
-        # Create player combatant
+        # Load monster database
+        db = MonsterDatabase()
+
+        # Create wild enemy monsters (random selection for variety)
+        import random
+
+        enemy_ids = ["slime", "bat", "wolf"]
+        enemy_id = random.choice(enemy_ids)
+        wild_enemy = db.create_monster(enemy_id, level=random.randint(3, 6))
+
+        if not wild_enemy:
+            print(f"Failed to create enemy: {enemy_id}")
+            return
+
+        # Build player party: Player character + monsters
+        # Player character fights alongside their monsters
         player_stats = Stats(hp=100, max_hp=100, atk=15, defense=5, spd=10)
-        player = Combatant("Hero", player_stats)
+        player_combatant = Combatant("Hero", player_stats)
 
-        # Create enemy combatant
-        enemy_stats = Stats(hp=50, max_hp=50, atk=10, defense=3, spd=8)
-        enemy = Combatant("Goblin", enemy_stats)
+        logger.info("=== ENTERING COMBAT ===")
+        logger.info(f"Party size: {len(self.party)}")
+        logger.info(f"Party contents: {[(m.display_name, m.id) for m in self.party.monsters]}")
+        logger.info(f"Alive monsters: {[(m.display_name, m.id) for m in self.party.get_alive_monsters()]}")
 
-        # Create combat scene with parties
+        # Get alive monsters to fight alongside player
+        monster_combatants = []
+        if self.party and self.party.has_alive_monsters():
+            monster_combatants = self.party.get_alive_monsters()
+            logger.debug(f"Monster combatants for battle: {[(m.display_name, m.id) for m in monster_combatants]}")
+        else:
+            logger.warning("NO ALIVE MONSTERS!")
+        logger.info("======================\n")
+
+        # Create combat scene with player + monsters vs enemies
         combat_scene = CombatScene(
             self.manager,
             self.screen,
-            player_party=[player],
-            enemy_party=[enemy],
+            player_combatant=player_combatant,  # Player character
+            player_monsters=monster_combatants,  # Player's monsters
+            enemy_party=[wild_enemy],
+            game_scene=self,  # Pass reference for party updates
         )
 
         # Push combat scene onto the stack

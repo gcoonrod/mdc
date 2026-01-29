@@ -7,6 +7,7 @@ This scene handles:
 - Victory/defeat outcomes
 """
 
+import logging
 import random
 from typing import Optional
 
@@ -22,6 +23,8 @@ from mdc.systems.combat import (
     CombatResult,
     CombatSystem,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class CombatScene(Scene):
@@ -39,21 +42,41 @@ class CombatScene(Scene):
         self,
         manager,
         screen: pygame.Surface,
-        player_party: list[Combatant],
-        enemy_party: list[Combatant],
+        player_combatant=None,  # Player character (Combatant)
+        player_monsters: list = None,  # Player's monsters
+        enemy_party: list = None,  # Enemy monsters (wild encounters)
+        game_scene=None,  # Reference to GameScene for party updates
     ) -> None:
         """Initialize combat scene.
 
         Args:
             manager: The SceneManager
             screen: The pygame display surface
-            player_party: Player's combatants
-            enemy_party: Enemy combatants
+            player_combatant: Player character combatant (optional)
+            player_monsters: Player's monsters (optional)
+            enemy_party: Enemy monsters (wild encounters)
+            game_scene: Reference to GameScene (optional)
         """
         super().__init__(manager, screen)
 
+        # Store references
+        self.player_combatant = player_combatant
+        self.player_monsters = player_monsters or []
+        self.enemy_monsters = enemy_party or []
+        self.game_scene = game_scene
+
+        # Build player party: player character + monsters
+        player_party = []
+        if player_combatant:
+            player_party.append(player_combatant)
+        if self.player_monsters:
+            player_party.extend([m.to_combatant() for m in self.player_monsters])
+
+        # Convert enemy monsters to combatants
+        enemy_combatants = [m.to_combatant() for m in self.enemy_monsters]
+
         # Combat system
-        self.combat = CombatSystem(player_party, enemy_party)
+        self.combat = CombatSystem(player_party, enemy_combatants)
 
         # UI state
         self.combat_log: list[str] = []
@@ -159,21 +182,26 @@ class CombatScene(Scene):
         # Add action buttons
         if alive_enemies:
             # Attack submenu - choose target
-            attack_menu = self._create_target_menu(combatant, alive_enemies)
+            attack_menu = self._create_target_menu(combatant, alive_enemies, "attack")
             self.menu.add.button("Attack", attack_menu)
+
+            # Capture submenu - choose target
+            capture_menu = self._create_target_menu(combatant, alive_enemies, "capture")
+            self.menu.add.button("Capture", capture_menu)
 
         self.menu.add.button("Defend", lambda: self._select_action(ActionType.DEFEND, combatant))
         # self.menu.add.button("Item", lambda: self._select_action(ActionType.ITEM, combatant))
         # self.menu.add.button("Flee", lambda: self._select_action(ActionType.FLEE, combatant))
 
     def _create_target_menu(
-        self, attacker: Combatant, targets: list[Combatant]
+        self, attacker: Combatant, targets: list[Combatant], action: str = "attack"
     ) -> pygame_menu.Menu:
         """Create target selection submenu.
 
         Args:
-            attacker: The combatant attacking
+            attacker: The combatant acting
             targets: Available targets
+            action: Type of action ("attack" or "capture")
 
         Returns:
             Target selection menu
@@ -183,8 +211,9 @@ class CombatScene(Scene):
         theme.widget_font_color = COLORS.UI_TEXT
         theme.selection_color = COLORS.PLAYER
 
+        title = "Select Target" if action == "attack" else "Capture Target"
         menu = pygame_menu.Menu(
-            title="Select Target",
+            title=title,
             width=DISPLAY.WIDTH * 0.4,
             height=DISPLAY.HEIGHT * 0.3,
             theme=theme,
@@ -192,10 +221,19 @@ class CombatScene(Scene):
 
         for target in targets:
             hp_info = f"{target.stats.hp}/{target.stats.max_hp} HP"
-            menu.add.button(
-                f"{target.name} ({hp_info})",
-                lambda t=target: self._select_attack(attacker, t),
-            )
+
+            if action == "capture":
+                # Show capture chance for capture menu
+                hp_percent = target.stats.hp_percent
+                menu.add.button(
+                    f"{target.name} ({hp_info})",
+                    lambda t=target: self._select_capture(attacker, t),
+                )
+            else:
+                menu.add.button(
+                    f"{target.name} ({hp_info})",
+                    lambda t=target: self._select_attack(attacker, t),
+                )
 
         return menu
 
@@ -216,6 +254,81 @@ class CombatScene(Scene):
         self._handle_action_result(result)
         self.menu = None  # Close menu
         self.waiting_for_action = False
+
+    def _select_capture(self, attacker: Combatant, target: Combatant) -> None:
+        """Handle capture action selection.
+
+        Args:
+            attacker: The attacking combatant (unused, but for consistency)
+            target: The target enemy to capture
+        """
+        from mdc.systems.capture import CaptureSystem
+
+        # Find the monster corresponding to this combatant
+        target_monster = None
+        for monster in self.enemy_monsters:
+            if monster.display_name == target.name:
+                target_monster = monster
+                break
+
+        if not target_monster:
+            self.add_log("Cannot capture this target!")
+            self.menu = None
+            self.waiting_for_action = False
+            return
+
+        # Attempt capture
+        hp_percent = target.stats.hp_percent
+        success, chance = CaptureSystem.attempt_capture(target_monster, hp_percent)
+
+        if success:
+            # Successful capture!
+            self.add_log(f"Captured {target_monster.display_name}! ({chance:.0%} chance)")
+
+            logger.info("=== CAPTURE SUCCESS ===")
+            logger.info(f"Captured: {target_monster.display_name} (ID: {target_monster.id}, HP: {target_monster.current_hp}/{target_monster.stats.max_hp})")
+
+            # Heal captured monster to full HP (like Pokémon)
+            target_monster.current_hp = target_monster.stats.max_hp
+            logger.debug(f"After heal: {target_monster.display_name} (ID: {target_monster.id}, HP: {target_monster.current_hp}/{target_monster.stats.max_hp})")
+
+            # Add to player party if there's room
+            if self.game_scene and self.game_scene.party:
+                logger.debug(f"Party before add: {len(self.game_scene.party)} monsters")
+                logger.debug(f"Party contents: {[(m.display_name, m.id) for m in self.game_scene.party.monsters]}")
+
+                if self.game_scene.party.is_full():
+                    self.add_log(f"Party is full! {target_monster.display_name} sent to storage.")
+                    logger.warning("Party is FULL!")
+                else:
+                    result = self.game_scene.party.add(target_monster)
+                    logger.debug(f"Add returned: {result}")
+                    logger.info(f"Party after add: {len(self.game_scene.party)} monsters")
+                    logger.info(f"Party contents: {[(m.display_name, m.id) for m in self.game_scene.party.monsters]}")
+                    self.add_log(f"{target_monster.display_name} joined your party!")
+            else:
+                logger.error("NO GAME SCENE OR PARTY!")
+            logger.info("======================\n")
+
+            # Remove captured monster from enemy list so it doesn't get HP synced to 0
+            if target_monster in self.enemy_monsters:
+                self.enemy_monsters.remove(target_monster)
+                logger.debug(f"Removed {target_monster.display_name} (ID: {target_monster.id}) from enemy_monsters list")
+
+            # Remove from battle (mark combatant as defeated)
+            target.stats.hp = 0
+        else:
+            self.add_log(f"Failed to capture {target_monster.display_name}! ({chance:.0%} chance)")
+
+        self.menu = None
+        self.waiting_for_action = False
+
+        # Create a fake combat result for display timing
+        from mdc.systems.combat import CombatResult
+
+        result = CombatResult(success=success, message="")
+        self.current_result = result
+        self.result_display_time = 0.0
 
     def _select_action(self, action_type: ActionType, actor: Combatant) -> None:
         """Handle non-attack action selection.
@@ -260,13 +373,46 @@ class CombatScene(Scene):
         Args:
             winner: "player" or "enemy"
         """
+        # Sync HP from combatants back to monsters
+        self._sync_monster_hp()
+
         if winner == "player":
             self.add_log("Victory!")
+            # Award EXP to player monsters
+            self._award_exp()
         else:
             self.add_log("Defeat...")
 
-        # TODO: Add rewards, XP, return to game
-        # For now, just return to game after a delay
+    def _sync_monster_hp(self) -> None:
+        """Sync HP from combatants back to monster objects."""
+        # Sync player monsters
+        # Skip first combatant if it's the player character
+        offset = 1 if self.player_combatant else 0
+        for i, combatant in enumerate(self.combat.player_party[offset:]):
+            if i < len(self.player_monsters):
+                self.player_monsters[i].current_hp = combatant.stats.hp
+
+        # Sync enemy monsters (in case they weren't captured)
+        for i, combatant in enumerate(self.combat.enemy_party):
+            if i < len(self.enemy_monsters):
+                self.enemy_monsters[i].current_hp = combatant.stats.hp
+
+    def _award_exp(self) -> None:
+        """Award experience points to player monsters (not player character)."""
+        # Calculate total EXP from defeated enemies
+        total_exp = 0
+        for monster in self.enemy_monsters:
+            # Award EXP based on enemy level
+            total_exp += 10 * monster.level
+
+        # Distribute to alive player monsters (not player character)
+        alive_monsters = [m for m in self.player_monsters if m.is_alive]
+        if alive_monsters:
+            exp_per_monster = total_exp // len(alive_monsters)
+            for monster in alive_monsters:
+                leveled_up = monster.gain_exp(exp_per_monster)
+                if leveled_up:
+                    self.add_log(f"{monster.display_name} leveled up to Lv{monster.level}!")
 
     def handle_events(self, events: list[pygame.event.Event]) -> None:
         """Handle combat scene events.
@@ -296,10 +442,8 @@ class CombatScene(Scene):
         is_over, winner = self.combat.is_battle_over()
         if is_over:
             self._end_battle(winner)
-            # Return to game scene after delay
-            # For now, just pop back to game
-            from mdc.scenes.game import GameScene
-            self.manager.replace(GameScene(self.manager, self.screen))
+            # Return to the existing game scene (preserves party state!)
+            self.manager.pop()
         else:
             # Next turn
             self.combat.next_turn()
@@ -415,19 +559,21 @@ class CombatScene(Scene):
             return COLORS.RED
 
     def _render_combat_log(self) -> None:
-        """Render the combat log."""
+        """Render the combat log on the right side with right-aligned text."""
         log_y = DISPLAY.HEIGHT - 200
-        log_x = 50
+        log_right = DISPLAY.WIDTH - 50  # Right edge position
 
-        # Title
+        # Title (right-aligned)
         title = self.normal_font.render("Combat Log:", True, COLORS.UI_TEXT)
-        self.screen.blit(title, (log_x, log_y))
+        title_rect = title.get_rect(right=log_right, top=log_y)
+        self.screen.blit(title, title_rect)
 
-        # Messages
+        # Messages (right-aligned)
         message_y = log_y + 40
         for message in self.combat_log[-5:]:  # Show last 5 messages
             text = self.small_font.render(message, True, COLORS.UI_TEXT)
-            self.screen.blit(text, (log_x, message_y))
+            text_rect = text.get_rect(right=log_right, top=message_y)
+            self.screen.blit(text, text_rect)
             message_y += 25
 
     def _render_continue_prompt(self) -> None:

@@ -1,9 +1,12 @@
 """Party management system for monster teams."""
 
+import logging
 from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
     from mdc.entities.monster import Monster
+
+logger = logging.getLogger(__name__)
 
 
 class Party:
@@ -32,10 +35,17 @@ class Party:
         Returns:
             True if added successfully, False if party is full
         """
+        monster_id = getattr(monster, 'id', 'NO_ID')
+        monster_name = getattr(monster, 'display_name', 'Unknown')
+        logger.debug(f"Party.add() called with {monster_name} (ID: {monster_id})")
+        logger.debug(f"Current party size: {len(self.monsters)}/{self.max_size}")
+
         if len(self.monsters) >= self.max_size:
+            logger.warning(f"Party is full! Cannot add {monster_name} (ID: {monster_id})")
             return False
 
         self.monsters.append(monster)
+        logger.info(f"Added {monster_name} (ID: {monster_id}) to party. New size: {len(self.monsters)}")
         return True
 
     def remove(self, index: int) -> Optional["Monster"]:

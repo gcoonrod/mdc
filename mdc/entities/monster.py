@@ -7,6 +7,7 @@ Monsters are the primary combatants in battle. They have:
 - Experience and leveling system
 """
 
+import uuid
 from dataclasses import dataclass
 from typing import Optional
 
@@ -48,6 +49,7 @@ class Monster:
     with its own level, current HP, etc.
 
     Attributes:
+        id: Unique identifier for this specific monster instance
         data: Static species data
         level: Current level (1-100)
         current_hp: Current hit points
@@ -62,6 +64,7 @@ class Monster:
         current_hp: Optional[int] = None,
         exp: int = 0,
         nickname: Optional[str] = None,
+        monster_id: Optional[str] = None,
     ) -> None:
         """Initialize a monster instance.
 
@@ -71,7 +74,11 @@ class Monster:
             current_hp: Current HP (defaults to max HP)
             exp: Starting experience (default 0)
             nickname: Custom name (defaults to species name)
+            monster_id: Unique ID (auto-generated if not provided)
         """
+        # Generate unique ID for this monster instance
+        self.id = monster_id if monster_id else str(uuid.uuid4())[:8]
+
         self.data = data
         self.level = level
         self.exp = exp
@@ -228,6 +235,6 @@ class Monster:
         """String representation for debugging.
 
         Returns:
-            Debug string with name, level, and HP
+            Debug string with ID, name, level, and HP
         """
-        return f"Monster({self.display_name}, Lv{self.level}, HP:{self.current_hp}/{self.stats.max_hp})"
+        return f"Monster(id={self.id}, {self.display_name}, Lv{self.level}, HP:{self.current_hp}/{self.stats.max_hp})"
