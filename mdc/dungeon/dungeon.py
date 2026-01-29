@@ -1,0 +1,314 @@
+"""Dungeon protocol and ProceduralDungeon implementation.
+
+This module provides:
+- Dungeon protocol (interface) for both static and procedural dungeons
+- ProceduralDungeon class for generated dungeons
+- Content placement (spawn points, stairs, monsters)
+"""
+
+import logging
+import random
+from typing import Optional, Protocol
+
+import pygame
+
+from mdc.config import COLORS, TILE
+from mdc.dungeon.generator import DungeonGenerator, Room, TileType
+
+logger = logging.getLogger(__name__)
+
+
+class Dungeon(Protocol):
+    """Protocol that all dungeon types must implement.
+
+    This allows GameScene to work with both TileMap (static .tmx files)
+    and ProceduralDungeon (generated) interchangeably.
+    """
+
+    def get_tile(self, x: int, y: int) -> Optional[TileType]:
+        """Get the tile type at a specific position.
+
+        Args:
+            x: X-coordinate in tiles
+            y: Y-coordinate in tiles
+
+        Returns:
+            TileType or None if out of bounds
+        """
+        ...
+
+    def is_blocked(self, x: int, y: int) -> bool:
+        """Check if a tile position blocks movement.
+
+        Args:
+            x: X-coordinate in tiles
+            y: Y-coordinate in tiles
+
+        Returns:
+            True if blocked (wall or out of bounds)
+        """
+        ...
+
+    def get_spawn_point(self, name: str) -> Optional[tuple[int, int]]:
+        """Get a named spawn point position.
+
+        Args:
+            name: Name of spawn point (e.g., "player_spawn", "stairs")
+
+        Returns:
+            Tuple of (x, y) in pixels, or None if not found
+        """
+        ...
+
+    def render(self, screen: pygame.Surface, camera_offset: tuple[int, int]) -> None:
+        """Render the dungeon to the screen.
+
+        Args:
+            screen: Pygame surface to render to
+            camera_offset: Camera offset in pixels (x, y)
+        """
+        ...
+
+
+class ProceduralDungeon:
+    """Procedurally generated dungeon.
+
+    Implements the Dungeon protocol for use in GameScene.
+
+    Attributes:
+        tiles: 2D grid of tile types
+        rooms: List of rooms in the dungeon
+        seed: Random seed used for generation
+        width: Dungeon width in tiles
+        height: Dungeon height in tiles
+        spawn_points: Dict of named spawn points (in pixels)
+        monsters: List of monster spawn data
+    """
+
+    def __init__(
+        self,
+        width: int,
+        height: int,
+        num_rooms: int,
+        min_room_size: int,
+        max_room_size: int,
+        floor_num: int,
+        seed: int,
+        monster_db=None,
+    ):
+        """Generate a new procedural dungeon.
+
+        Args:
+            width: Dungeon width in tiles
+            height: Dungeon height in tiles
+            num_rooms: Target number of rooms
+            min_room_size: Minimum room dimension
+            max_room_size: Maximum room dimension
+            floor_num: Current floor number (for difficulty scaling)
+            seed: Random seed for reproducibility
+            monster_db: MonsterDatabase for monster spawning (optional)
+        """
+        self.width = width
+        self.height = height
+        self.seed = seed
+        self.floor_num = floor_num
+
+        logger.info(f"Generating dungeon: {width}x{height}, floor {floor_num}, seed {seed}")
+
+        # Generate rooms
+        self.rooms = DungeonGenerator.generate_rooms(
+            width, height, num_rooms, min_room_size, max_room_size, seed
+        )
+
+        # Create tile grid
+        self.tiles = DungeonGenerator.create_base_grid(width, height, TileType.WALL)
+
+        # Carve rooms and corridors
+        DungeonGenerator.carve_rooms(self.tiles, self.rooms)
+        DungeonGenerator.carve_corridors(self.tiles, self.rooms)
+
+        # Validate connectivity
+        start = self.rooms[0].center()
+        if not DungeonGenerator.is_fully_connected(self.tiles, start):
+            logger.warning("Dungeon not fully connected! Retrying with new seed...")
+            # Recursive retry with incremented seed
+            other = ProceduralDungeon(
+                width, height, num_rooms, min_room_size, max_room_size,
+                floor_num, seed + 1, monster_db
+            )
+            # Copy generated dungeon data
+            self.tiles = other.tiles
+            self.rooms = other.rooms
+            self.seed = other.seed
+
+        # Place content (spawn, stairs, monsters)
+        self._place_content(monster_db)
+
+        logger.info(f"Dungeon generated successfully with {len(self.rooms)} rooms")
+
+    def _place_content(self, monster_db) -> None:
+        """Place spawn points and monsters in the dungeon.
+
+        Args:
+            monster_db: MonsterDatabase for monster selection
+        """
+        self.spawn_points = {}
+        self.monsters = []
+
+        if not self.rooms:
+            logger.error("No rooms to place content in!")
+            return
+
+        # Player spawn in first room (center, converted to pixels)
+        px, py = self.rooms[0].center()
+        self.spawn_points["player_spawn"] = (px * TILE.SCALED_SIZE, py * TILE.SCALED_SIZE)
+        logger.debug(f"Player spawn: tile ({px}, {py}), pixel {self.spawn_points['player_spawn']}")
+
+        # Stairs in last room (center, converted to pixels)
+        sx, sy = self.rooms[-1].center()
+        self.spawn_points["stairs"] = (sx * TILE.SCALED_SIZE, sy * TILE.SCALED_SIZE)
+        logger.debug(f"Stairs: tile ({sx}, {sy}), pixel {self.spawn_points['stairs']}")
+
+        # Place monsters in middle rooms
+        if monster_db:
+            self._place_monsters(monster_db)
+        else:
+            logger.warning("No MonsterDatabase provided - skipping monster placement")
+
+    def _place_monsters(self, monster_db) -> None:
+        """Place monsters in middle rooms with difficulty scaling.
+
+        Args:
+            monster_db: MonsterDatabase for monster selection
+        """
+        random.seed(self.seed + 1000)  # Different seed for monster placement
+
+        # Skip first and last rooms (player spawn and stairs)
+        for room in self.rooms[1:-1]:
+            # Random monster count with floor scaling
+            base_count = 1 + (self.floor_num // 5)
+            num_monsters = random.randint(max(0, base_count - 1), base_count + 1)
+
+            for _ in range(num_monsters):
+                # Random position within room (not on walls)
+                tx = random.randint(room.x + 1, room.x + room.width - 2)
+                ty = random.randint(room.y + 1, room.y + room.height - 2)
+
+                # Convert to pixels
+                px = tx * TILE.SCALED_SIZE
+                py = ty * TILE.SCALED_SIZE
+
+                # Monster level: floor ± variance
+                variance = max(1, self.floor_num // 3)
+                monster_level = self.floor_num + random.randint(-variance, variance)
+                monster_level = max(1, monster_level)
+
+                # Weighted rarity selection
+                species = self._select_monster_by_rarity(monster_db, self.floor_num)
+
+                self.monsters.append({
+                    'position': (px, py),
+                    'level': monster_level,
+                    'species': species
+                })
+
+        logger.info(f"Placed {len(self.monsters)} monsters across {len(self.rooms) - 2} rooms")
+
+    def _select_monster_by_rarity(self, monster_db, floor_num: int) -> str:
+        """Select monster species with rarity weighting.
+
+        Args:
+            monster_db: MonsterDatabase instance
+            floor_num: Current floor number
+
+        Returns:
+            Monster species ID
+        """
+        all_monsters = monster_db.get_all_ids()
+        weights = []
+
+        # Rarity base weights
+        rarity_weights = {
+            'common': 100,
+            'uncommon': 30,
+            'rare': 5,
+            'legendary': 1
+        }
+
+        for monster_id in all_monsters:
+            data = monster_db.get(monster_id)
+            rarity = data.rarity
+
+            base_weight = rarity_weights.get(rarity, 50)
+
+            # Adjust weights by floor depth
+            if rarity == 'uncommon':
+                base_weight += floor_num * 2
+            elif rarity == 'rare':
+                base_weight += floor_num * 1
+            elif rarity == 'legendary':
+                base_weight += max(0, (floor_num - 10))  # Only floors 10+
+
+            weights.append(base_weight)
+
+        return random.choices(all_monsters, weights=weights)[0]
+
+    # Dungeon protocol implementation
+
+    def get_tile(self, x: int, y: int) -> Optional[TileType]:
+        """Get tile type at position."""
+        if 0 <= x < self.width and 0 <= y < self.height:
+            return self.tiles[y][x]
+        return None
+
+    def is_blocked(self, x: int, y: int) -> bool:
+        """Check if position blocks movement."""
+        tile = self.get_tile(x, y)
+        return tile is None or tile == TileType.WALL
+
+    def get_spawn_point(self, name: str) -> Optional[tuple[int, int]]:
+        """Get named spawn point in pixels."""
+        return self.spawn_points.get(name)
+
+    def render(self, screen: pygame.Surface, camera_offset: tuple[int, int]) -> None:
+        """Render dungeon tiles to screen.
+
+        Args:
+            screen: Pygame surface to render to
+            camera_offset: Camera offset in pixels (x, y)
+        """
+        tile_size = TILE.SCALED_SIZE
+        cam_x, cam_y = camera_offset
+
+        # Only render tiles visible on screen
+        start_x = max(0, cam_x // tile_size)
+        start_y = max(0, cam_y // tile_size)
+        end_x = min(self.width, (cam_x + screen.get_width()) // tile_size + 1)
+        end_y = min(self.height, (cam_y + screen.get_height()) // tile_size + 1)
+
+        for y in range(start_y, end_y):
+            for x in range(start_x, end_x):
+                # Get tile color
+                tile = self.tiles[y][x]
+                if tile == TileType.WALL:
+                    color = COLORS.WALL
+                else:  # FLOOR
+                    color = COLORS.FLOOR
+
+                # Calculate screen position
+                screen_x = x * tile_size - cam_x
+                screen_y = y * tile_size - cam_y
+
+                # Draw tile
+                pygame.draw.rect(
+                    screen,
+                    color,
+                    (screen_x, screen_y, tile_size, tile_size)
+                )
+
+    def __repr__(self) -> str:
+        """String representation for debugging."""
+        return (
+            f"ProceduralDungeon(size={self.width}x{self.height}, "
+            f"rooms={len(self.rooms)}, floor={self.floor_num}, seed={self.seed})"
+        )
