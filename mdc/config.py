@@ -2,10 +2,45 @@
 
 All game-wide constants are defined here for easy tweaking and consistency.
 Group related constants together for better organization.
+
+Configuration can be overridden using a .env file in the project root.
+See .env.example for all available options.
 """
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
+
+from dotenv import load_dotenv
+
+# Load environment variables from .env file if it exists
+load_dotenv()
+
+
+def get_env_int(key: str, default: int) -> int:
+    """Get integer from environment variable with fallback."""
+    value = os.getenv(key)
+    return int(value) if value is not None else default
+
+
+def get_env_float(key: str, default: float) -> float:
+    """Get float from environment variable with fallback."""
+    value = os.getenv(key)
+    return float(value) if value is not None else default
+
+
+def get_env_bool(key: str, default: bool) -> bool:
+    """Get boolean from environment variable with fallback."""
+    value = os.getenv(key)
+    if value is None:
+        return default
+    return value.lower() in ("true", "1", "yes")
+
+
+def get_env_str(key: str, default: str) -> str:
+    """Get string from environment variable with fallback."""
+    value = os.getenv(key)
+    return value if value is not None else default
 
 
 # =============================================================================
@@ -77,11 +112,11 @@ class PlayerConfig:
     # Movement speed (pixels per second, before scaling)
     SPEED: float = 100.0
 
-    # Starting stats
-    START_HP: int = 100
-    START_ATK: int = 10
-    START_DEF: int = 5
-    START_SPD: int = 10
+    # Starting stats (can be overridden via .env)
+    START_HP: int = get_env_int("PLAYER_HP", 100)
+    START_ATK: int = get_env_int("PLAYER_ATK", 15)
+    START_DEF: int = get_env_int("PLAYER_DEF", 5)
+    START_SPD: int = get_env_int("PLAYER_SPD", 10)
 
 
 PLAYER = PlayerConfig()
@@ -98,12 +133,15 @@ class CombatConfig:
     # Party size
     MAX_PARTY_SIZE: int = 4
 
-    # Damage calculation
-    MIN_DAMAGE: int = 1  # Minimum damage dealt
+    # Damage calculation (can be overridden via .env)
+    MIN_DAMAGE: int = get_env_int("MIN_DAMAGE", 1)
 
-    # Capture mechanics
-    BASE_CAPTURE_RATE: float = 0.3
-    LOW_HP_CAPTURE_BONUS: float = 0.4  # Bonus when target HP < 25%
+    # Capture mechanics (can be overridden via .env)
+    CAPTURE_RATE_MULTIPLIER: float = get_env_float("CAPTURE_RATE_MULTIPLIER", 1.0)
+
+    # Debug/testing flags (can be overridden via .env)
+    DEBUG_AUTO_CAPTURE: bool = get_env_bool("DEBUG_AUTO_CAPTURE", False)
+    DEBUG_GOD_MODE: bool = get_env_bool("DEBUG_GOD_MODE", False)
 
 
 COMBAT = CombatConfig()
@@ -148,6 +186,13 @@ class ProgressionConfig:
     # XP formula: base * (level ^ exponent)
     XP_BASE: int = 100
     XP_EXPONENT: float = 1.5
+
+    # XP multiplier (can be overridden via .env for faster testing)
+    EXP_MULTIPLIER: float = get_env_float("EXP_MULTIPLIER", 1.0)
+
+    # Starting monster configuration (can be overridden via .env)
+    STARTER_LEVEL: int = get_env_int("STARTER_LEVEL", 5)
+    STARTER_MONSTER: str = get_env_str("STARTER_MONSTER", "goblin")
 
     # Stat growth per level (percentage)
     HP_GROWTH: float = 0.10  # 10% HP increase per level

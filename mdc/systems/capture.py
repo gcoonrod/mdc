@@ -1,10 +1,13 @@
 """Monster capture mechanics."""
 
+import logging
 import random
 from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
     from mdc.entities.monster import Monster
+
+logger = logging.getLogger(__name__)
 
 
 class CaptureSystem:
@@ -37,7 +40,15 @@ class CaptureSystem:
         """
         base_rate = monster.data.capture_rate
         hp_modifier = 1.0 - (hp_percent * 0.5)
-        return min(1.0, base_rate * hp_modifier)
+        chance = min(1.0, base_rate * hp_modifier)
+
+        logger.debug(f"Capture chance calculation for {monster.display_name}:")
+        logger.debug(f"  Base capture rate: {base_rate:.2%}")
+        logger.debug(f"  Current HP: {hp_percent:.1%}")
+        logger.debug(f"  HP modifier: {hp_modifier:.2f}")
+        logger.debug(f"  Final chance: {chance:.2%}")
+
+        return chance
 
     @staticmethod
     def attempt_capture(monster: "Monster", hp_percent: float) -> tuple[bool, float]:
@@ -52,9 +63,34 @@ class CaptureSystem:
             - success: True if capture succeeded
             - capture_chance: The calculated chance that was used
         """
+        from mdc.config import COMBAT
+
+        logger.info("=== CAPTURE ATTEMPT ===")
+        logger.info(f"Attempting to capture {monster.display_name} (Lv{monster.level})")
+
+        # Check for debug auto-capture
+        if COMBAT.DEBUG_AUTO_CAPTURE:
+            logger.warning("DEBUG: Auto-capture enabled - capture guaranteed!")
+            return (True, 1.0)
+
         chance = CaptureSystem.calculate_capture_chance(monster, hp_percent)
+
+        # Apply capture rate multiplier from config
+        if COMBAT.CAPTURE_RATE_MULTIPLIER != 1.0:
+            original_chance = chance
+            chance = min(1.0, chance * COMBAT.CAPTURE_RATE_MULTIPLIER)
+            logger.debug(f"Applied {COMBAT.CAPTURE_RATE_MULTIPLIER}x multiplier: {original_chance:.2%} -> {chance:.2%}")
+
         roll = random.random()
         success = roll <= chance
+
+        logger.debug(f"Capture roll: {roll:.4f} (needed <= {chance:.4f})")
+        if success:
+            logger.info(f"✓ CAPTURE SUCCESS! {monster.display_name} was caught!")
+        else:
+            logger.info(f"✗ CAPTURE FAILED! {monster.display_name} broke free! (roll: {roll:.2%} > chance: {chance:.2%})")
+        logger.info("======================\n")
+
         return (success, chance)
 
     @staticmethod

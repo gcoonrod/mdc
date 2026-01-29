@@ -14,9 +14,12 @@ Combat follows a classic turn-based pattern:
 5. Next turn (loop to step 2)
 """
 
+import logging
 from dataclasses import dataclass
 from enum import Enum, auto
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 
 class ActionType(Enum):
@@ -233,20 +236,38 @@ class CombatSystem:
         Returns:
             Result of the attack
         """
+        logger.debug("=== ATTACK ACTION ===")
+        logger.debug(f"Attacker: {attacker.name} (ATK: {attacker.stats.atk})")
+
         if not target or not target.is_alive:
+            logger.warning(f"Invalid target for attack from {attacker.name}")
             return CombatResult(success=False, message="Invalid target!")
+
+        logger.debug(f"Target: {target.name} (HP: {target.stats.hp}/{target.stats.max_hp}, DEF: {target.stats.defense}, Defending: {target.is_defending})")
 
         # Calculate damage
         damage = self.calculate_damage(attacker, target)
+        logger.debug(f"Calculated damage: {damage}")
 
-        # Apply damage
-        actual_damage = target.stats.take_damage(damage)
+        # Check for god mode (player never takes damage)
+        from mdc.config import COMBAT
+
+        if COMBAT.DEBUG_GOD_MODE and target.name == "Hero":
+            logger.warning("DEBUG: God mode active - Hero takes no damage!")
+            actual_damage = 0
+        else:
+            # Apply damage
+            actual_damage = target.stats.take_damage(damage)
+        logger.info(f"{attacker.name} attacks {target.name} for {actual_damage} damage!")
+        logger.debug(f"Target HP after damage: {target.stats.hp}/{target.stats.max_hp}")
 
         # Create result message
         message = f"{attacker.name} attacks {target.name} for {actual_damage} damage!"
         if not target.is_alive:
+            logger.warning(f"{target.name} was DEFEATED!")
             message += f"\n{target.name} was defeated!"
 
+        logger.debug("===================\n")
         return CombatResult(success=True, damage=actual_damage, message=message)
 
     def _execute_defend(self, defender: Combatant) -> CombatResult:
@@ -258,6 +279,10 @@ class CombatSystem:
         Returns:
             Result of the defense
         """
+        logger.debug("=== DEFEND ACTION ===")
+        logger.info(f"{defender.name} takes a defensive stance! (DEF: {defender.stats.defense}, will halve incoming damage)")
+        logger.debug("====================\n")
+
         defender.is_defending = True
         return CombatResult(
             success=True,
@@ -281,13 +306,18 @@ class CombatSystem:
 
         # Base damage
         base_damage = attacker.stats.atk - defender.stats.defense
+        logger.debug(f"Damage calculation: {attacker.stats.atk} ATK - {defender.stats.defense} DEF = {base_damage} base damage")
 
         # Ensure minimum damage
         damage = max(COMBAT.MIN_DAMAGE, base_damage)
+        if damage == COMBAT.MIN_DAMAGE and base_damage < COMBAT.MIN_DAMAGE:
+            logger.debug(f"Base damage too low, using MIN_DAMAGE: {COMBAT.MIN_DAMAGE}")
 
         # Halve damage if defending
         if defender.is_defending:
+            original_damage = damage
             damage = damage // 2
+            logger.debug(f"Target is defending! Damage halved: {original_damage} -> {damage}")
 
         return damage
 

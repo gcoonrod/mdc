@@ -41,7 +41,9 @@ def test_combat_config():
     """Test combat configuration values."""
     assert COMBAT.MAX_PARTY_SIZE > 0
     assert COMBAT.MIN_DAMAGE > 0
-    assert 0 <= COMBAT.BASE_CAPTURE_RATE <= 1
+    assert COMBAT.CAPTURE_RATE_MULTIPLIER >= 0
+    assert isinstance(COMBAT.DEBUG_AUTO_CAPTURE, bool)
+    assert isinstance(COMBAT.DEBUG_GOD_MODE, bool)
 
 
 def test_dungeon_config():

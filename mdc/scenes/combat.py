@@ -382,6 +382,9 @@ class CombatScene(Scene):
             self._award_exp()
         else:
             self.add_log("Defeat...")
+            # Player died - trigger game over
+            logger.warning("Player defeated! Triggering game over...")
+            self._trigger_game_over()
 
     def _sync_monster_hp(self) -> None:
         """Sync HP from combatants back to monster objects."""
@@ -397,6 +400,14 @@ class CombatScene(Scene):
             if i < len(self.enemy_monsters):
                 self.enemy_monsters[i].current_hp = combatant.stats.hp
 
+    def _trigger_game_over(self) -> None:
+        """Trigger game over scene after player defeat."""
+        from mdc.scenes.gameover import GameOverScene
+
+        # Clear scene stack and show game over
+        self.manager.scenes.clear()
+        self.manager.push(GameOverScene(self.manager, self.screen, self.game_scene))
+
     def _award_exp(self) -> None:
         """Award experience points to player monsters (not player character)."""
         # Calculate total EXP from defeated enemies
@@ -408,7 +419,13 @@ class CombatScene(Scene):
         # Distribute to alive player monsters (not player character)
         alive_monsters = [m for m in self.player_monsters if m.is_alive]
         if alive_monsters:
-            exp_per_monster = total_exp // len(alive_monsters)
+            from mdc.config import PROGRESSION
+
+            exp_per_monster = int((total_exp // len(alive_monsters)) * PROGRESSION.EXP_MULTIPLIER)
+
+            if PROGRESSION.EXP_MULTIPLIER != 1.0:
+                logger.debug(f"Applied {PROGRESSION.EXP_MULTIPLIER}x EXP multiplier")
+
             for monster in alive_monsters:
                 leveled_up = monster.gain_exp(exp_per_monster)
                 if leveled_up:

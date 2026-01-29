@@ -73,17 +73,39 @@ class GameScene(Scene):
         # Create player at spawn point
         self.player = Player(x=player_x, y=player_y)
 
-        # Initialize player's monster party with a starter
+        # Initialize player's monster party
         from mdc.systems.party import Party
+        from mdc.systems.save_system import SaveSystem
         from mdc.utils.monster_loader import MonsterDatabase
 
         self.party = Party(max_size=4)
         db = MonsterDatabase()
 
-        # Give player a starter goblin at level 5
-        starter = db.create_monster("goblin", level=5, nickname="Starter")
-        if starter:
-            self.party.add(starter)
+        # Try to load meta-progression (kept monster from previous run)
+        save_system = SaveSystem()
+        save_data = save_system.load_game()
+
+        if save_data and save_data.get("party"):
+            # Load kept monster(s) from previous run
+            logger.info("Loading meta-progression from previous run")
+            save_system.restore_party(save_data, self.party, db)
+            logger.info(
+                f"Restored {len(self.party)} monster(s) from meta-progression"
+            )
+        else:
+            # First run - give player a starter monster
+            from mdc.config import PROGRESSION
+
+            logger.info(f"First run - creating starter monster: {PROGRESSION.STARTER_MONSTER}")
+            starter = db.create_monster(
+                PROGRESSION.STARTER_MONSTER,
+                level=PROGRESSION.STARTER_LEVEL,
+                nickname="Starter"
+            )
+            if starter:
+                self.party.add(starter)
+            else:
+                logger.error(f"Failed to create starter monster '{PROGRESSION.STARTER_MONSTER}'! Check monster ID.")
 
         # Set up camera - center the map on screen
         self.camera = Camera(DISPLAY.WIDTH, DISPLAY.HEIGHT)
@@ -270,7 +292,15 @@ class GameScene(Scene):
 
         # Build player party: Player character + monsters
         # Player character fights alongside their monsters
-        player_stats = Stats(hp=100, max_hp=100, atk=15, defense=5, spd=10)
+        from mdc.config import PLAYER
+
+        player_stats = Stats(
+            hp=PLAYER.START_HP,
+            max_hp=PLAYER.START_HP,
+            atk=PLAYER.START_ATK,
+            defense=PLAYER.START_DEF,
+            spd=PLAYER.START_SPD,
+        )
         player_combatant = Combatant("Hero", player_stats)
 
         logger.info("=== ENTERING COMBAT ===")

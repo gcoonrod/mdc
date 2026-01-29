@@ -55,7 +55,10 @@ class Monster:
         current_hp: Current hit points
         exp: Experience points toward next level
         nickname: Optional custom name
+        max_level: Maximum level a monster can reach (100)
     """
+
+    max_level = 100  # Class constant for maximum level
 
     def __init__(
         self,
@@ -199,7 +202,7 @@ class Monster:
         self.exp += amount
         exp_needed = self.exp_for_next_level()
 
-        if self.exp >= exp_needed and self.level < 100:
+        if self.exp >= exp_needed and self.level < self.max_level:
             self.level_up()
             return True
 
