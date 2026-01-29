@@ -13,7 +13,10 @@ Example:
     the player appears at screen position (200, 200).
 """
 
-from mdc.entities.player import Player
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from mdc.entities.player import Player
 
 
 class Camera:
@@ -47,7 +50,7 @@ class Camera:
         self.x = 0.0
         self.y = 0.0
 
-    def follow(self, target: Player) -> None:
+    def follow(self, target: "Player") -> None:
         """Update camera position to follow a target.
 
         Centers the camera on the target's position. The target
