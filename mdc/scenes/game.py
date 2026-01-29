@@ -100,6 +100,10 @@ class GameScene(Scene):
 
                     self.manager.push(PauseScene(self.manager, self.screen))
 
+                # Test combat trigger (Phase 4 testing)
+                if event.key == pygame.K_c:
+                    self._trigger_test_combat()
+
                 # Debug toggles
                 if event.key == pygame.K_F1:
                     DEBUG.SHOW_FPS = not DEBUG.SHOW_FPS
@@ -214,3 +218,32 @@ class GameScene(Scene):
         """Called when returning from pause menu."""
         # Could restore brightness or resume animations
         pass
+
+    def _trigger_test_combat(self) -> None:
+        """Trigger a test combat encounter (Phase 4 testing).
+
+        Creates a simple test battle with one player and one enemy.
+        Press 'C' during gameplay to trigger.
+        """
+        # Import here to avoid circular imports
+        from mdc.scenes.combat import CombatScene
+        from mdc.systems.combat import Combatant, Stats
+
+        # Create player combatant
+        player_stats = Stats(hp=100, max_hp=100, atk=15, defense=5, spd=10)
+        player = Combatant("Hero", player_stats)
+
+        # Create enemy combatant
+        enemy_stats = Stats(hp=50, max_hp=50, atk=10, defense=3, spd=8)
+        enemy = Combatant("Goblin", enemy_stats)
+
+        # Create combat scene with parties
+        combat_scene = CombatScene(
+            self.manager,
+            self.screen,
+            player_party=[player],
+            enemy_party=[enemy],
+        )
+
+        # Push combat scene onto the stack
+        self.manager.push(combat_scene)
