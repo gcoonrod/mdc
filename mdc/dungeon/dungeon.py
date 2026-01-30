@@ -14,7 +14,7 @@ import pygame
 
 from mdc.config import COLORS, TILE
 from mdc.dungeon.door import Direction, Door, DoorState, DoorType, RoomState
-from mdc.dungeon.generator import DungeonGenerator, Room, TileType
+from mdc.dungeon.generator import DungeonGenerator, DungeonGenerationError, Room, TileType
 
 logger = logging.getLogger(__name__)
 
@@ -137,59 +137,66 @@ class ProceduralDungeon:
         """
         self.width = width
         self.height = height
-        self.seed = seed
         self.floor_num = floor_num
 
         logger.info(f"Generating dungeon: {width}x{height}, floor {floor_num}, seed {seed}")
 
-        # Generate rooms
-        self.rooms = DungeonGenerator.generate_rooms(
-            width, height, num_rooms, min_room_size, max_room_size, seed
-        )
+        # Retry loop for connectivity and door validation
+        max_retries = 10
+        current_seed = seed
+        generation_successful = False
 
-        # Create tile grid
-        self.tiles = DungeonGenerator.create_base_grid(width, height, TileType.WALL)
+        for attempt in range(max_retries):
+            if attempt > 0:
+                logger.warning(f"Retry attempt {attempt}/{max_retries} with seed {current_seed}")
 
-        # Carve rooms and corridors
-        DungeonGenerator.carve_rooms(self.tiles, self.rooms)
-        DungeonGenerator.carve_corridors(self.tiles, self.rooms)
-
-        # Validate connectivity
-        start = self.rooms[0].center()
-        if not DungeonGenerator.is_fully_connected(self.tiles, start):
-            logger.warning("Dungeon not fully connected! Retrying with new seed...")
-            # Recursive retry with incremented seed
-            other = ProceduralDungeon(
-                width, height, num_rooms, min_room_size, max_room_size,
-                floor_num, seed + 1, monster_db
+            # Generate rooms
+            self.rooms = DungeonGenerator.generate_rooms(
+                width, height, num_rooms, min_room_size, max_room_size, current_seed
             )
-            # Copy generated dungeon data
-            self.tiles = other.tiles
-            self.rooms = other.rooms
-            self.seed = other.seed
-            self.doors = other.doors
-            self.room_states = other.room_states
-            # Place content and return early
-            self._place_content(monster_db)
-            logger.info(f"Dungeon generated successfully with {len(self.rooms)} rooms")
-            return
 
-        # Generate doors for all rooms
-        logger.info("Detecting doors...")
-        self.doors: list[Door] = []
-        for room_idx in range(len(self.rooms)):
-            room_doors = DungeonGenerator.detect_doors(
-                self.rooms, self.tiles, room_idx
+            # Create tile grid
+            self.tiles = DungeonGenerator.create_base_grid(width, height, TileType.WALL)
+
+            # Carve rooms and corridors
+            DungeonGenerator.carve_rooms(self.tiles, self.rooms)
+            DungeonGenerator.carve_corridors(self.tiles, self.rooms)
+
+            # Validate connectivity
+            start = self.rooms[0].center()
+            if not DungeonGenerator.is_fully_connected(self.tiles, start):
+                logger.warning(f"Dungeon not fully connected (attempt {attempt + 1})")
+                current_seed += 1
+                continue
+
+            # Generate doors for all rooms
+            logger.debug("Detecting doors...")
+            self.doors: list[Door] = []
+            for room_idx in range(len(self.rooms)):
+                room_doors = DungeonGenerator.detect_doors(
+                    self.rooms, self.tiles, room_idx
+                )
+                self.doors.extend(room_doors)
+
+            # Validate that all rooms have doors
+            try:
+                DungeonGenerator.validate_doors(self.rooms, self.doors)
+                logger.info(f"Generated {len(self.doors)} doors for {len(self.rooms)} rooms")
+                generation_successful = True
+                break  # Success! Exit retry loop
+            except DungeonGenerationError as e:
+                logger.warning(f"Door validation failed (attempt {attempt + 1}): {e}")
+                current_seed += 1
+                continue
+
+        # Check if generation succeeded
+        if not generation_successful:
+            raise DungeonGenerationError(
+                f"Failed to generate valid dungeon after {max_retries} attempts"
             )
-            self.doors.extend(room_doors)
 
-        # Validate that all rooms have doors (regenerate if not)
-        try:
-            DungeonGenerator.validate_doors(self.rooms, self.doors)
-            logger.info(f"Generated {len(self.doors)} doors for {len(self.rooms)} rooms")
-        except Exception as e:
-            logger.error(f"Door validation failed: {e}")
-            raise
+        # Store the successful seed
+        self.seed = current_seed
 
         # Initialize room states
         logger.info("Initializing room states...")
@@ -207,14 +214,16 @@ class ProceduralDungeon:
             )
             self.room_states.append(room_state)
 
+        # Extract boss room index to avoid repeated calculation
+        boss_room_idx = len(self.rooms) - 1
+
         # Mark last room as boss room
         if self.room_states:
-            self.room_states[-1].has_boss = True
-            logger.info(f"Room {len(self.room_states) - 1} designated as boss room")
+            self.room_states[boss_room_idx].has_boss = True
+            logger.info(f"Room {boss_room_idx} designated as boss room")
 
         # Designate boss room doors
         if self.rooms:
-            boss_room_idx = len(self.rooms) - 1
             for door in self.doors:
                 if door.room_index == boss_room_idx:
                     # Mark as boss door and lock it
