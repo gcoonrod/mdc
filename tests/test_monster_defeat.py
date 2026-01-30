@@ -157,3 +157,36 @@ class TestMonsterDefeat:
             # Room should be cleared
             assert dungeon.room_states[room_with_monsters].cleared
             assert dungeon.room_states[room_with_monsters].active_monster_count == 0
+
+    def test_boss_door_unlocks_when_all_rooms_cleared(self, monster_db):
+        """Test that boss door unlocks when all non-boss rooms are cleared."""
+        from mdc.dungeon.door import DoorState, DoorType
+
+        dungeon = ProceduralDungeon(
+            width=50, height=50, num_rooms=5,
+            min_room_size=5, max_room_size=10,
+            floor_num=2, seed=12345, monster_db=monster_db
+        )
+
+        # Get boss room index and doors
+        boss_room_idx = len(dungeon.rooms) - 1
+        boss_doors = [d for d in dungeon.doors if d.room_index == boss_room_idx]
+
+        # Boss doors should be locked initially
+        for door in boss_doors:
+            assert door.door_type == DoorType.BOSS
+            assert door.state == DoorState.LOCKED
+
+        # Clear all non-boss rooms by defeating their monsters
+        for room_idx in range(len(dungeon.rooms) - 1):  # Exclude boss room
+            monsters_in_room = [
+                m for m in dungeon.monsters
+                if dungeon.monster_room_map.get(id(m)) == room_idx
+            ]
+
+            for monster in monsters_in_room:
+                dungeon.on_monster_defeated(monster)
+
+        # Now boss doors should be unlocked
+        for door in boss_doors:
+            assert door.state == DoorState.OPEN

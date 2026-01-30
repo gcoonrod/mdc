@@ -525,6 +525,30 @@ class ProceduralDungeon:
             if door.room_index == room_idx and door.door_type != DoorType.BOSS:
                 door.state = DoorState.OPEN
 
+    def _check_boss_door_unlock(self) -> None:
+        """Check if boss door should be unlocked.
+
+        Boss door unlocks when all non-boss rooms with monsters are cleared.
+        Rooms with no monsters are considered already cleared.
+        """
+        # Check if all non-boss rooms with monsters are cleared
+        all_cleared = True
+        for room_state in self.room_states:
+            if not room_state.has_boss:
+                # Room must be cleared OR have no monsters to count as "cleared"
+                if not room_state.cleared and room_state.active_monster_count > 0:
+                    all_cleared = False
+                    break
+
+        if all_cleared:
+            # Unlock boss doors
+            boss_room_idx = len(self.rooms) - 1
+            for door in self.doors:
+                if door.room_index == boss_room_idx and door.door_type == DoorType.BOSS:
+                    door.state = DoorState.OPEN
+
+            logger.info("All rooms cleared - boss door unlocked")
+
     def on_monster_defeated(self, monster: dict) -> None:
         """Handle monster defeat/capture.
 
@@ -553,6 +577,9 @@ class ProceduralDungeon:
             room_state.cleared = True
             self._unlock_room_doors(room_idx)
             logger.info(f"Room {room_idx} cleared - doors unlocked")
+
+            # Check if all non-boss rooms are cleared (unlock boss door)
+            self._check_boss_door_unlock()
 
     def render(self, screen: pygame.Surface, camera_offset: tuple[int, int]) -> None:
         """Render dungeon tiles to screen.
