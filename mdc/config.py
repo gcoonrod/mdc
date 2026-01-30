@@ -235,6 +235,21 @@ class Colors:
 COLORS = Colors()
 
 
+@dataclass(frozen=True)
+class DoorColors:
+    """Colors for door rendering based on state."""
+
+    LOCKED: tuple[int, int, int] = (180, 50, 50)      # Red - cannot pass
+    CLOSED: tuple[int, int, int] = (139, 90, 43)      # Brown - can pass
+    OPEN: tuple[int, int, int] = (100, 180, 100)      # Green - can pass
+    BOSS: tuple[int, int, int] = (255, 215, 0)        # Gold - boss door
+    BOSS_LOCKED: tuple[int, int, int] = (200, 150, 0) # Darker gold - locked boss
+
+
+# Door colors instance
+DOOR_COLORS = DoorColors()
+
+
 # =============================================================================
 # Debug Settings
 # =============================================================================

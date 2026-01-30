@@ -81,3 +81,14 @@ def test_paths():
     assert PROJECT_ROOT.exists()
     # Assets dir may not exist yet, but parent should
     assert ASSETS_DIR.parent.exists()
+
+
+def test_door_colors():
+    """Test DoorColors configuration."""
+    from mdc.config import DOOR_COLORS
+
+    assert DOOR_COLORS.LOCKED == (180, 50, 50)
+    assert DOOR_COLORS.CLOSED == (139, 90, 43)
+    assert DOOR_COLORS.OPEN == (100, 180, 100)
+    assert DOOR_COLORS.BOSS == (255, 215, 0)
+    assert DOOR_COLORS.BOSS_LOCKED == (200, 150, 0)
