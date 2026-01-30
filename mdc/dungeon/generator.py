@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from typing import Optional
 
+from mdc.dungeon.door import Direction, Door, DoorState, DoorType
+
 logger = logging.getLogger(__name__)
 
 
@@ -322,3 +324,132 @@ class DungeonGenerator:
             )
 
         return is_connected
+
+    @staticmethod
+    def get_room_edges(room: Room) -> set[tuple[int, int]]:
+        """Get all perimeter tiles of a room.
+
+        Returns tiles on the room's edge (walls that could have doors).
+        Does NOT include interior tiles.
+
+        Args:
+            room: Room to get edges for
+
+        Returns:
+            Set of (x, y) tile coordinates on room perimeter
+        """
+        edges = set()
+
+        # Top and bottom edges (full width)
+        for x in range(room.x, room.x + room.width):
+            edges.add((x, room.y))  # Top edge
+            edges.add((x, room.y + room.height - 1))  # Bottom edge
+
+        # Left and right edges (excluding corners, already added)
+        for y in range(room.y + 1, room.y + room.height - 1):
+            edges.add((room.x, y))  # Left edge
+            edges.add((room.x + room.width - 1, y))  # Right edge
+
+        return edges
+
+    @staticmethod
+    def detect_doors(
+        rooms: list[Room],
+        tiles: list[list[TileType]],
+        room_index: int,
+    ) -> list[Door]:
+        """Detect door positions for a room.
+
+        Finds tiles on room perimeter that connect to corridors.
+        A door exists where:
+        - Tile is on room edge (perimeter)
+        - Tile is FLOOR
+        - Adjacent tile (outside room) is also FLOOR (corridor connection)
+
+        Args:
+            rooms: List of all rooms in dungeon
+            tiles: 2D tile grid
+            room_index: Index of room to detect doors for
+
+        Returns:
+            List of Door objects for this room
+        """
+        if room_index >= len(rooms):
+            return []
+
+        room = rooms[room_index]
+        height = len(tiles)
+        width = len(tiles[0]) if tiles else 0
+        doors = []
+
+        # Get room perimeter tiles
+        edges = DungeonGenerator.get_room_edges(room)
+
+        # Check each edge tile for corridor connections
+        for edge_x, edge_y in edges:
+            # Edge tile must be floor (part of room)
+            if tiles[edge_y][edge_x] != TileType.FLOOR:
+                continue
+
+            # Check all 4 directions for corridor connection
+            directions = [
+                (Direction.NORTH, (0, -1)),
+                (Direction.SOUTH, (0, 1)),
+                (Direction.WEST, (-1, 0)),
+                (Direction.EAST, (1, 0)),
+            ]
+
+            for direction, (dx, dy) in directions:
+                adj_x = edge_x + dx
+                adj_y = edge_y + dy
+
+                # Check bounds
+                if not (0 <= adj_x < width and 0 <= adj_y < height):
+                    continue
+
+                # Adjacent tile is floor (corridor)
+                if tiles[adj_y][adj_x] != TileType.FLOOR:
+                    continue
+
+                # Is adjacent tile outside the room? (true corridor, not room interior)
+                if room.contains_point(adj_x, adj_y):
+                    continue  # Adjacent tile is inside room, not a corridor
+
+                # Found a door!
+                door = Door(
+                    position=(edge_x, edge_y),
+                    state=DoorState.CLOSED,  # New doors start closed
+                    door_type=DoorType.NORMAL,  # Will be set to BOSS later if needed
+                    direction=direction,
+                    room_index=room_index,
+                )
+                doors.append(door)
+
+                # Only create one door per edge tile (even if multiple corridors)
+                break
+
+        return doors
+
+    @staticmethod
+    def validate_doors(rooms: list[Room], doors: list[Door]) -> None:
+        """Validate that every room has at least one door.
+
+        Args:
+            rooms: List of all rooms
+            doors: List of all doors
+
+        Raises:
+            DungeonGenerationError: If any room has no doors
+        """
+        # Count doors per room
+        doors_per_room = {i: 0 for i in range(len(rooms))}
+        for door in doors:
+            if door.room_index in doors_per_room:
+                doors_per_room[door.room_index] += 1
+
+        # Check each room has at least one door
+        for room_idx, door_count in doors_per_room.items():
+            if door_count == 0:
+                raise DungeonGenerationError(
+                    f"Room {room_idx} has no doors - dungeon is invalid"
+                )
