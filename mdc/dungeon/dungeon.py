@@ -222,6 +222,10 @@ class ProceduralDungeon:
             self.room_states[boss_room_idx].has_boss = True
             logger.info(f"Room {boss_room_idx} designated as boss room")
 
+        # Room tracking for player position
+        self.current_room: Optional[int] = None
+        self.discovered_rooms: set[int] = set()
+
         # Designate boss room doors
         if self.rooms:
             for door in self.doors:
@@ -436,66 +440,78 @@ class ProceduralDungeon:
         pixel_y = tile_y * TILE.SCALED_SIZE
         return (pixel_x, pixel_y)
 
-    def get_room_at_position(self, pixel_x: int, pixel_y: int) -> Optional[int]:
-        """Get the room index at a pixel position.
+    def update_current_room(self, player_pos: tuple[int, int]) -> Optional[int]:
+        """Determine which room player is in (if any).
 
-        Checks if the given pixel coordinates fall within any room's bounds.
+        Automatically triggers room entry when player enters a new room.
 
         Args:
-            pixel_x: X coordinate in pixels
-            pixel_y: Y coordinate in pixels
+            player_pos: Player position in pixels (x, y)
 
         Returns:
-            Room index (0-based) if position is inside a room, None otherwise
+            Room index if in room, None if in corridor
         """
-        # Convert pixel to tile coordinates
-        tile_x, tile_y = self.pixel_to_tile(pixel_x, pixel_y)
+        tile_x, tile_y = self.pixel_to_tile(player_pos[0], player_pos[1])
 
-        # Check each room
-        for i, room in enumerate(self.rooms):
+        for idx, room in enumerate(self.rooms):
             if room.contains_point(tile_x, tile_y):
-                return i
+                # Check if this is a new room
+                if idx != self.current_room:
+                    self.on_room_entry(idx)
+                return idx
+
+        # In corridor
+        if self.current_room is not None:
+            self.current_room = None
 
         return None
 
-    def discover_room(self, room_index: int) -> None:
-        """Mark a room as discovered and update door states.
+    def on_room_entry(self, room_idx: int) -> None:
+        """Handle player entering a room.
 
-        When a room is discovered:
-        - Set room_state.discovered = True
-        - If room has monsters, lock the doors (state = LOCKED)
-        - If room has no monsters, open the doors (state = OPEN)
+        Marks room as discovered and locks doors if room has monsters.
 
         Args:
-            room_index: Index of room to discover
+            room_idx: Index of room being entered
         """
-        # Validate room index
-        if room_index < 0 or room_index >= len(self.room_states):
-            return
+        room_state = self.room_states[room_idx]
 
-        room_state = self.room_states[room_index]
+        # First time entering this room
+        if not room_state.discovered:
+            room_state.discovered = True
+            self.discovered_rooms.add(room_idx)
+            logger.debug(f"Discovered room {room_idx}")
 
-        # Mark as discovered
-        room_state.discovered = True
+            # Lock doors if room has monsters
+            if room_state.active_monster_count > 0:
+                self._lock_room_doors(room_idx)
+                logger.debug(
+                    f"Locked doors to room {room_idx} "
+                    f"({room_state.active_monster_count} monsters)"
+                )
 
-        # Update door states for this room
+        # Update current room
+        self.current_room = room_idx
+
+    def _lock_room_doors(self, room_idx: int) -> None:
+        """Lock all doors leading to a room.
+
+        Args:
+            room_idx: Index of room whose doors to lock
+        """
         for door in self.doors:
-            if door.room_index == room_index:
-                # Skip boss doors (they have special unlock logic)
-                if door.door_type == DoorType.BOSS:
-                    continue
+            if door.room_index == room_idx and door.door_type != DoorType.BOSS:
+                door.state = DoorState.LOCKED
 
-                # Lock doors if room has monsters, open if cleared
-                if room_state.is_locked():
-                    door.state = DoorState.LOCKED
-                else:
-                    door.state = DoorState.OPEN
+    def _unlock_room_doors(self, room_idx: int) -> None:
+        """Unlock all doors leading to a room.
 
-        logger.debug(
-            f"Room {room_index} discovered - "
-            f"monsters={room_state.active_monster_count}, "
-            f"doors={'LOCKED' if room_state.is_locked() else 'OPEN'}"
-        )
+        Args:
+            room_idx: Index of room whose doors to unlock
+        """
+        for door in self.doors:
+            if door.room_index == room_idx and door.door_type != DoorType.BOSS:
+                door.state = DoorState.OPEN
 
     def render(self, screen: pygame.Surface, camera_offset: tuple[int, int]) -> None:
         """Render dungeon tiles to screen.
