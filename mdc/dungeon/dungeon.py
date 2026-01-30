@@ -436,6 +436,67 @@ class ProceduralDungeon:
         pixel_y = tile_y * TILE.SCALED_SIZE
         return (pixel_x, pixel_y)
 
+    def get_room_at_position(self, pixel_x: int, pixel_y: int) -> Optional[int]:
+        """Get the room index at a pixel position.
+
+        Checks if the given pixel coordinates fall within any room's bounds.
+
+        Args:
+            pixel_x: X coordinate in pixels
+            pixel_y: Y coordinate in pixels
+
+        Returns:
+            Room index (0-based) if position is inside a room, None otherwise
+        """
+        # Convert pixel to tile coordinates
+        tile_x, tile_y = self.pixel_to_tile(pixel_x, pixel_y)
+
+        # Check each room
+        for i, room in enumerate(self.rooms):
+            if room.contains_point(tile_x, tile_y):
+                return i
+
+        return None
+
+    def discover_room(self, room_index: int) -> None:
+        """Mark a room as discovered and update door states.
+
+        When a room is discovered:
+        - Set room_state.discovered = True
+        - If room has monsters, lock the doors (state = LOCKED)
+        - If room has no monsters, open the doors (state = OPEN)
+
+        Args:
+            room_index: Index of room to discover
+        """
+        # Validate room index
+        if room_index < 0 or room_index >= len(self.room_states):
+            return
+
+        room_state = self.room_states[room_index]
+
+        # Mark as discovered
+        room_state.discovered = True
+
+        # Update door states for this room
+        for door in self.doors:
+            if door.room_index == room_index:
+                # Skip boss doors (they have special unlock logic)
+                if door.door_type == DoorType.BOSS:
+                    continue
+
+                # Lock doors if room has monsters, open if cleared
+                if room_state.is_locked():
+                    door.state = DoorState.LOCKED
+                else:
+                    door.state = DoorState.OPEN
+
+        logger.debug(
+            f"Room {room_index} discovered - "
+            f"monsters={room_state.active_monster_count}, "
+            f"doors={'LOCKED' if room_state.is_locked() else 'OPEN'}"
+        )
+
     def render(self, screen: pygame.Surface, camera_offset: tuple[int, int]) -> None:
         """Render dungeon tiles to screen.
 
