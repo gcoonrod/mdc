@@ -13,6 +13,7 @@ from typing import Optional, Protocol
 import pygame
 
 from mdc.config import COLORS, TILE
+from mdc.dungeon.door import Direction, Door, DoorState, DoorType, RoomState
 from mdc.dungeon.generator import DungeonGenerator, Room, TileType
 
 logger = logging.getLogger(__name__)
@@ -166,6 +167,60 @@ class ProceduralDungeon:
             self.tiles = other.tiles
             self.rooms = other.rooms
             self.seed = other.seed
+            self.doors = other.doors
+            self.room_states = other.room_states
+            # Place content and return early
+            self._place_content(monster_db)
+            logger.info(f"Dungeon generated successfully with {len(self.rooms)} rooms")
+            return
+
+        # Generate doors for all rooms
+        logger.info("Detecting doors...")
+        self.doors: list[Door] = []
+        for room_idx in range(len(self.rooms)):
+            room_doors = DungeonGenerator.detect_doors(
+                self.rooms, self.tiles, room_idx
+            )
+            self.doors.extend(room_doors)
+
+        # Validate that all rooms have doors (regenerate if not)
+        try:
+            DungeonGenerator.validate_doors(self.rooms, self.doors)
+            logger.info(f"Generated {len(self.doors)} doors for {len(self.rooms)} rooms")
+        except Exception as e:
+            logger.error(f"Door validation failed: {e}")
+            raise
+
+        # Initialize room states
+        logger.info("Initializing room states...")
+        self.room_states: list[RoomState] = []
+        for room_idx in range(len(self.rooms)):
+            # Count monsters in this room (will implement in Task 5)
+            room_monster_count = 0  # Placeholder for now
+
+            room_state = RoomState(
+                room_index=room_idx,
+                discovered=False,  # All rooms start undiscovered
+                cleared=False,
+                active_monster_count=room_monster_count,
+                has_boss=False,  # Will be set below for last room
+            )
+            self.room_states.append(room_state)
+
+        # Mark last room as boss room
+        if self.room_states:
+            self.room_states[-1].has_boss = True
+            logger.info(f"Room {len(self.room_states) - 1} designated as boss room")
+
+        # Designate boss room doors
+        if self.rooms:
+            boss_room_idx = len(self.rooms) - 1
+            for door in self.doors:
+                if door.room_index == boss_room_idx:
+                    # Mark as boss door and lock it
+                    door.door_type = DoorType.BOSS
+                    door.state = DoorState.LOCKED
+            logger.info(f"Designated {sum(1 for d in self.doors if d.door_type == DoorType.BOSS)} boss doors")
 
         # Place content (spawn, stairs, monsters)
         self._place_content(monster_db)
@@ -411,6 +466,7 @@ class ProceduralDungeon:
     def __repr__(self) -> str:
         """String representation for debugging."""
         return (
-            f"ProceduralDungeon(size={self.width}x{self.height}, "
-            f"rooms={len(self.rooms)}, floor={self.floor_num}, seed={self.seed})"
+            f"ProceduralDungeon({self.width}x{self.height}, "
+            f"{len(self.rooms)} rooms, {len(self.doors)} doors, "
+            f"floor={self.floor_num}, seed={self.seed})"
         )
