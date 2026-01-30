@@ -7,16 +7,16 @@ from enum import Enum, auto
 class DoorState(Enum):
     """State of a door in the dungeon."""
 
-    OPEN = auto()      # Door is open, player can pass freely
-    CLOSED = auto()    # Door is closed but unlocked, player can pass
-    LOCKED = auto()    # Door is locked, blocks player movement
+    OPEN = auto()  # Door is open, player can pass freely
+    CLOSED = auto()  # Door is closed but unlocked, player can pass
+    LOCKED = auto()  # Door is locked, blocks player movement
 
 
 class DoorType(Enum):
     """Type of door."""
 
-    NORMAL = auto()    # Regular room door
-    BOSS = auto()      # Boss room door (special rendering, unlock logic)
+    NORMAL = auto()  # Regular room door
+    BOSS = auto()  # Boss room door (special rendering, unlock logic)
 
 
 class Direction(Enum):

@@ -1,6 +1,5 @@
 """Tests for door system data structures."""
 
-import pytest
 
 
 def test_door_state_enum():
@@ -38,7 +37,7 @@ def test_direction_enum():
 
 def test_door_creation():
     """Test Door dataclass creation."""
-    from mdc.dungeon.door import Door, DoorState, DoorType, Direction
+    from mdc.dungeon.door import Direction, Door, DoorState, DoorType
 
     door = Door(
         position=(10, 15),
@@ -57,7 +56,7 @@ def test_door_creation():
 
 def test_door_is_passable():
     """Test Door.is_passable() method."""
-    from mdc.dungeon.door import Door, DoorState, DoorType, Direction
+    from mdc.dungeon.door import Direction, Door, DoorState, DoorType
 
     open_door = Door((5, 5), DoorState.OPEN, DoorType.NORMAL, Direction.NORTH, 0)
     closed_door = Door((5, 6), DoorState.CLOSED, DoorType.NORMAL, Direction.SOUTH, 1)
@@ -92,13 +91,19 @@ def test_room_state_is_locked():
     from mdc.dungeon.door import RoomState
 
     # Discovered room with monsters -> locked
-    room1 = RoomState(0, discovered=True, cleared=False, active_monster_count=2, has_boss=False)
+    room1 = RoomState(
+        0, discovered=True, cleared=False, active_monster_count=2, has_boss=False
+    )
     assert room1.is_locked() is True
 
     # Discovered room with no monsters -> not locked
-    room2 = RoomState(1, discovered=True, cleared=True, active_monster_count=0, has_boss=False)
+    room2 = RoomState(
+        1, discovered=True, cleared=True, active_monster_count=0, has_boss=False
+    )
     assert room2.is_locked() is False
 
     # Undiscovered room -> not locked (door is closed but passable)
-    room3 = RoomState(2, discovered=False, cleared=False, active_monster_count=5, has_boss=False)
+    room3 = RoomState(
+        2, discovered=False, cleared=False, active_monster_count=5, has_boss=False
+    )
     assert room3.is_locked() is False
