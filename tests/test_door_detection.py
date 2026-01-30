@@ -3,7 +3,7 @@
 import pytest
 
 from mdc.dungeon.door import Direction, Door, DoorState, DoorType
-from mdc.dungeon.generator import DungeonGenerator, Room, TileType
+from mdc.dungeon.generator import DungeonGenerator, DungeonGenerationError, Room, TileType
 
 
 def test_get_room_edges_simple():
@@ -148,7 +148,7 @@ def test_validate_doors_failure():
     ]
 
     # Should raise DungeonGenerationError
-    with pytest.raises(Exception) as exc_info:
+    with pytest.raises(DungeonGenerationError) as exc_info:
         DungeonGenerator.validate_doors(rooms, doors)
 
     assert "Room 1 has no doors" in str(exc_info.value)
@@ -159,7 +159,7 @@ def test_validate_doors_empty():
     rooms = [Room(x=5, y=5, width=2, height=2)]
     doors = []
 
-    with pytest.raises(Exception) as exc_info:
+    with pytest.raises(DungeonGenerationError) as exc_info:
         DungeonGenerator.validate_doors(rooms, doors)
 
     assert "Room 0 has no doors" in str(exc_info.value)

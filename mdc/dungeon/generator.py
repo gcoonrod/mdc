@@ -372,9 +372,13 @@ class DungeonGenerator:
             room_index: Index of room to detect doors for
 
         Returns:
-            List of Door objects for this room
+            List of Door objects for this room.
+            Returns empty list if room_index is invalid or tiles is empty.
+
+        Raises:
+            None (returns empty list for invalid inputs)
         """
-        if room_index >= len(rooms):
+        if not tiles or room_index >= len(rooms):
             return []
 
         room = rooms[room_index]
