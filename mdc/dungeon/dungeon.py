@@ -198,12 +198,21 @@ class ProceduralDungeon:
         # Store the successful seed
         self.seed = current_seed
 
+        # Place content (spawn, stairs, monsters)
+        self._place_content(monster_db)
+
         # Initialize room states
         logger.info("Initializing room states...")
         self.room_states: list[RoomState] = []
+
+        # Count monsters per room
+        monsters_per_room: dict[int, int] = {}
+        for monster_id, room_idx in self.monster_room_map.items():
+            monsters_per_room[room_idx] = monsters_per_room.get(room_idx, 0) + 1
+
         for room_idx in range(len(self.rooms)):
-            # Count monsters in this room (will implement in Task 5)
-            room_monster_count = 0  # Placeholder for now
+            # Get actual monster count for this room
+            room_monster_count = monsters_per_room.get(room_idx, 0)
 
             room_state = RoomState(
                 room_index=room_idx,
@@ -235,9 +244,6 @@ class ProceduralDungeon:
                     door.state = DoorState.LOCKED
             logger.info(f"Designated {sum(1 for d in self.doors if d.door_type == DoorType.BOSS)} boss doors")
 
-        # Place content (spawn, stairs, monsters)
-        self._place_content(monster_db)
-
         logger.info(f"Dungeon generated successfully with {len(self.rooms)} rooms")
 
     def _place_content(self, monster_db) -> None:
@@ -248,6 +254,7 @@ class ProceduralDungeon:
         """
         self.spawn_points = {}
         self.monsters = []
+        self.monster_room_map: dict[int, int] = {}  # monster_id -> room_index
         self.loot = []  # Loot spawn points (for future item system)
 
         if not self.rooms:
@@ -282,7 +289,7 @@ class ProceduralDungeon:
         random.seed(self.seed + 1000)  # Different seed for monster placement
 
         # Skip first and last rooms (player spawn and stairs)
-        for room in self.rooms[1:-1]:
+        for room_idx, room in enumerate(self.rooms[1:-1], start=1):
             # Random monster count with floor scaling
             base_count = 1 + (self.floor_num // 5)
             num_monsters = random.randint(max(0, base_count - 1), base_count + 1)
@@ -304,11 +311,16 @@ class ProceduralDungeon:
                 # Weighted rarity selection
                 species = self._select_monster_by_rarity(monster_db, self.floor_num)
 
-                self.monsters.append({
+                monster = {
                     'position': (px, py),
                     'level': monster_level,
                     'species': species
-                })
+                }
+                self.monsters.append(monster)
+
+                # Track which room this monster is in
+                monster_id = id(monster)
+                self.monster_room_map[monster_id] = room_idx
 
         logger.info(f"Placed {len(self.monsters)} monsters across {len(self.rooms) - 2} rooms")
 
@@ -512,6 +524,35 @@ class ProceduralDungeon:
         for door in self.doors:
             if door.room_index == room_idx and door.door_type != DoorType.BOSS:
                 door.state = DoorState.OPEN
+
+    def on_monster_defeated(self, monster: dict) -> None:
+        """Handle monster defeat/capture.
+
+        Updates room state and unlocks doors if room is cleared.
+
+        Args:
+            monster: Monster dict that was defeated/captured
+        """
+        # Find which room this monster was in
+        monster_id = id(monster)
+        if monster_id not in self.monster_room_map:
+            logger.warning(f"Monster {monster_id} not found in monster_room_map")
+            return
+
+        room_idx = self.monster_room_map[monster_id]
+        room_state = self.room_states[room_idx]
+
+        # Decrement active monster count
+        room_state.active_monster_count = max(0, room_state.active_monster_count - 1)
+
+        # Remove from tracking
+        del self.monster_room_map[monster_id]
+
+        # Check if room is now cleared
+        if room_state.active_monster_count == 0:
+            room_state.cleared = True
+            self._unlock_room_doors(room_idx)
+            logger.info(f"Room {room_idx} cleared - doors unlocked")
 
     def render(self, screen: pygame.Surface, camera_offset: tuple[int, int]) -> None:
         """Render dungeon tiles to screen.
