@@ -60,6 +60,30 @@ class Dungeon(Protocol):
         """
         ...
 
+    def pixel_to_tile(self, pixel_x: float, pixel_y: float) -> tuple[int, int]:
+        """Convert pixel coordinates to tile coordinates.
+
+        Args:
+            pixel_x: X position in pixels
+            pixel_y: Y position in pixels
+
+        Returns:
+            Tuple of (tile_x, tile_y)
+        """
+        ...
+
+    def tile_to_pixel(self, tile_x: int, tile_y: int) -> tuple[int, int]:
+        """Convert tile coordinates to pixel coordinates.
+
+        Args:
+            tile_x: X coordinate in tiles
+            tile_y: Y coordinate in tiles
+
+        Returns:
+            Tuple of (pixel_x, pixel_y) at top-left of tile
+        """
+        ...
+
     def render(self, screen: pygame.Surface, camera_offset: tuple[int, int]) -> None:
         """Render the dungeon to the screen.
 
@@ -319,6 +343,34 @@ class ProceduralDungeon:
     def pixel_height(self) -> int:
         """Get dungeon height in pixels."""
         return self.height * TILE.SCALED_SIZE
+
+    def pixel_to_tile(self, pixel_x: float, pixel_y: float) -> tuple[int, int]:
+        """Convert pixel coordinates to tile coordinates.
+
+        Args:
+            pixel_x: X position in pixels
+            pixel_y: Y position in pixels
+
+        Returns:
+            Tuple of (tile_x, tile_y)
+        """
+        tile_x = int(pixel_x // TILE.SCALED_SIZE)
+        tile_y = int(pixel_y // TILE.SCALED_SIZE)
+        return (tile_x, tile_y)
+
+    def tile_to_pixel(self, tile_x: int, tile_y: int) -> tuple[int, int]:
+        """Convert tile coordinates to pixel coordinates (top-left of tile).
+
+        Args:
+            tile_x: X coordinate in tiles
+            tile_y: Y coordinate in tiles
+
+        Returns:
+            Tuple of (pixel_x, pixel_y)
+        """
+        pixel_x = tile_x * TILE.SCALED_SIZE
+        pixel_y = tile_y * TILE.SCALED_SIZE
+        return (pixel_x, pixel_y)
 
     def render(self, screen: pygame.Surface, camera_offset: tuple[int, int]) -> None:
         """Render dungeon tiles to screen.

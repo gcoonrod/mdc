@@ -144,12 +144,18 @@ class GameScene(Scene):
             else:
                 logger.error(f"Failed to create starter monster '{PROGRESSION.STARTER_MONSTER}'! Check monster ID.")
 
-        # Set up camera - center the map on screen
+        # Set up camera
         self.camera = Camera(DISPLAY.WIDTH, DISPLAY.HEIGHT)
-        self._center_camera_on_map()
+
+        # For procedural dungeons, follow the player
+        # For static maps, center the map on screen
+        if DUNGEON.USE_PROCEDURAL:
+            self.camera.follow(self.player)
+        else:
+            self._center_camera_on_map()
 
     def _center_camera_on_map(self) -> None:
-        """Position camera to center the map on screen."""
+        """Position camera to center the map on screen (for static maps)."""
         # Calculate offset to center the map
         offset_x = min(0, (self.dungeon.pixel_width - DISPLAY.WIDTH) // 2)
         offset_y = min(0, (self.dungeon.pixel_height - DISPLAY.HEIGHT) // 2)
@@ -205,7 +211,9 @@ class GameScene(Scene):
         # Update player (handles movement and collision)
         self.player.update(dt, keys, self.dungeon)
 
-        # Camera stays fixed on the map
+        # Update camera (follow player in procedural dungeons)
+        if DUNGEON.USE_PROCEDURAL:
+            self.camera.follow(self.player)
 
     def render(self) -> None:
         """Render the game scene."""

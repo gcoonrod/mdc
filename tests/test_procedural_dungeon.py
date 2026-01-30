@@ -243,6 +243,50 @@ class TestProceduralDungeon:
         # This is probabilistic, so we just check the system works
         assert len(dungeon_f15.loot) >= len(dungeon_f1.loot) or len(dungeon_f15.loot) > 0
 
+    def test_pixel_to_tile_conversion(self, monster_db):
+        """Test pixel to tile coordinate conversion."""
+        dungeon = ProceduralDungeon(
+            width=40, height=30, num_rooms=4,
+            min_room_size=5, max_room_size=8,
+            floor_num=1, seed=999, monster_db=monster_db
+        )
+
+        # Test exact tile boundaries
+        assert dungeon.pixel_to_tile(0, 0) == (0, 0)
+        assert dungeon.pixel_to_tile(32, 32) == (1, 1)  # Assuming 32px tiles
+        assert dungeon.pixel_to_tile(64, 64) == (2, 2)
+
+        # Test within tile (should round down)
+        assert dungeon.pixel_to_tile(33, 33) == (1, 1)
+        assert dungeon.pixel_to_tile(63, 63) == (1, 1)
+
+    def test_tile_to_pixel_conversion(self, monster_db):
+        """Test tile to pixel coordinate conversion."""
+        dungeon = ProceduralDungeon(
+            width=40, height=30, num_rooms=4,
+            min_room_size=5, max_room_size=8,
+            floor_num=1, seed=1000, monster_db=monster_db
+        )
+
+        # Test tile to pixel
+        assert dungeon.tile_to_pixel(0, 0) == (0, 0)
+        assert dungeon.tile_to_pixel(1, 1) == (32, 32)  # Assuming 32px tiles
+        assert dungeon.tile_to_pixel(2, 2) == (64, 64)
+
+    def test_coordinate_round_trip(self, monster_db):
+        """Test that tile->pixel->tile conversion is consistent."""
+        dungeon = ProceduralDungeon(
+            width=40, height=30, num_rooms=4,
+            min_room_size=5, max_room_size=8,
+            floor_num=1, seed=1001, monster_db=monster_db
+        )
+
+        # Test round trip
+        for tile_x, tile_y in [(0, 0), (5, 5), (10, 10)]:
+            pixel_x, pixel_y = dungeon.tile_to_pixel(tile_x, tile_y)
+            result_x, result_y = dungeon.pixel_to_tile(pixel_x, pixel_y)
+            assert (result_x, result_y) == (tile_x, tile_y)
+
     def test_dungeon_repr(self, monster_db):
         """Test string representation."""
         dungeon = ProceduralDungeon(
