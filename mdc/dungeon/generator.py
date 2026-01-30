@@ -234,7 +234,8 @@ class DungeonGenerator:
         """Carve corridors connecting rooms.
 
         Uses Bresenham's line algorithm to create direct-line corridors
-        between consecutive rooms. Corridors are 3 tiles wide.
+        between consecutive rooms. Each corridor point is widened to 3x3 tiles,
+        ensuring corridors are passable in all directions.
 
         Modifies tiles in-place.
 
@@ -258,15 +259,15 @@ class DungeonGenerator:
             # Generate line points using Bresenham
             points = DungeonGenerator.bresenham_line(x1, y1, x2, y2)
 
-            # Carve 3-tile wide corridor
+            # Carve 3x3 tile wide corridor (center + 1 tile in all directions)
             for x, y in points:
-                tiles[y][x] = TileType.FLOOR
-
-                # Carve tiles above and below for width
-                if y > 0:
-                    tiles[y - 1][x] = TileType.FLOOR
-                if y < height - 1:
-                    tiles[y + 1][x] = TileType.FLOOR
+                # Carve 3x3 area around each point
+                for dy in [-1, 0, 1]:
+                    for dx in [-1, 0, 1]:
+                        nx, ny = x + dx, y + dy
+                        # Check bounds
+                        if 0 <= nx < width and 0 <= ny < height:
+                            tiles[ny][nx] = TileType.FLOOR
 
         logger.debug(f"Carved {len(rooms) - 1} corridors")
 
